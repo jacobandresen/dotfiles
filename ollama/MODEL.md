@@ -7,7 +7,7 @@ keeps it loaded, and configures pi-agent to use it.
 One request at a time gets the full 32K context; extra requests queue behind
 it. Neovim also allows three active task agents by default; they take turns.
 The model only partly fits in 6 GB VRAM, so `ollama/ollama.service.d/override.conf`
-keeps it resident in RAM (`MemorySwapMax=1G`) and `ollama/ollama.sysctl` lowers
+keeps it resident in RAM (`MemorySwapMax=3G`) and `ollama/ollama.sysctl` lowers
 `vm.swappiness` to 5 — a swapped-out expert page costs seconds per token.
 Thinking is off by default for Mellum (`modelThinkingLevels` in
 `pi/agent/settings.json.template`): pi sends `reasoning_effort: "none"` and

@@ -65,8 +65,8 @@ return {
 
   {
     -- Task workspaces for coding agents (latest main; lazy runs its build.lua), run with pi.
-    -- 3 agents match OLLAMA_NUM_PARALLEL (ollama/ollama.env); more only queue behind the same
-    -- request slots, and each extra running agent slows the others' decoding.
+    -- Ollama serves one request at a time (OLLAMA_NUM_PARALLEL=1, ollama/ollama.env): the agents
+    -- take turns, which is faster overall than splitting the GPU between parallel slots.
     "jacobandresen/taskbay.nvim",
     lazy = false,
     dependencies = { "folke/snacks.nvim" },
