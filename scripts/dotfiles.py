@@ -25,7 +25,7 @@ from host_tools import HOME, ROOT, api_json, api_ready, coding_base_model, codin
 
 DOCKER_APP = Path("/Applications/Docker.app")
 OLLAMA_APP = Path("/Applications/Ollama.app")
-NEOVIM_VERSION = "v0.12.1"
+NEOVIM_VERSION = "v0.12.7"
 NEOVIM_SHA256 = hashes.DEPENDENCY_HASHES["neovim"]
 PI_VERSION = "1.0.4"
 PI_SHA256 = hashes.DEPENDENCY_HASHES["pi"]
@@ -37,6 +37,8 @@ COMPOSE_VERSION = "v5.6.0"
 COMPOSE_SHA256 = hashes.DEPENDENCY_HASHES["compose"]
 FONT_VERSION = "v3.5.1"
 FONT_SHA256 = hashes.DEPENDENCY_HASHES["font"]
+MONACO_COMMIT = "80bde404d1a3114901e503487f1682279d3cfc13"
+MONACO_SHA256 = hashes.DEPENDENCY_HASHES["monaco"]
 BREW_COMMIT = "35da6871c4be7d7fdab2fd505fb7fa667926a2a5"
 BREW_SHA256 = hashes.DEPENDENCY_HASHES["homebrew"]
 ZSH_COMMIT = "60c9a7a839b790cd905d0fd4419435124fd1bdc0"
@@ -354,20 +356,45 @@ def install_compose(_):
 
 
 def install_fonts(_):
-    if shutil.which("fc-list") and "hack nerd font mono" in run("fc-list", check=False, capture_output=True, text=True).stdout.casefold():
-        print("  ✓ Hack Nerd Font Mono already installed")
-        return
+    installed = run("fc-list", check=False, capture_output=True, text=True).stdout.casefold() if shutil.which("fc-list") else ""
+    has_hack = "hack nerd font mono" in installed
     if platform.system() == "Darwin":
-        run("brew", "install", "--cask", "font-hack-nerd-font")
+        if has_hack:
+            print("  ✓ Hack Nerd Font Mono and system Monaco already installed")
+        else:
+            run("brew", "install", "--cask", "font-hack-nerd-font")
         return
-    destination = HOME / ".local/share/fonts/HackNerdFont"
-    with tempfile.TemporaryDirectory() as work:
-        archive = Path(work) / "Hack.tar.xz"
-        release_asset("ryanoasis/nerd-fonts", FONT_VERSION, "Hack.tar.xz", archive, FONT_SHA256)
-        destination.mkdir(parents=True, exist_ok=True)
-        run("tar", "-xJf", str(archive), "-C", str(destination))
-    run("fc-cache", "-f", str(destination.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"  ✓ Hack Nerd Font -> {destination}")
+    fonts_root = HOME / ".local/share/fonts"
+    changed = False
+    if has_hack:
+        print("  ✓ Hack Nerd Font Mono already installed")
+    else:
+        destination = fonts_root / "HackNerdFont"
+        with tempfile.TemporaryDirectory() as work:
+            archive = Path(work) / "Hack.tar.xz"
+            release_asset("ryanoasis/nerd-fonts", FONT_VERSION, "Hack.tar.xz", archive, FONT_SHA256)
+            destination.mkdir(parents=True, exist_ok=True)
+            run("tar", "-xJf", str(archive), "-C", str(destination))
+        print(f"  ✓ Hack Nerd Font -> {destination}")
+        changed = True
+    monaco_dir = fonts_root / "Monaco"
+    if "monaco" in installed and all((monaco_dir / name).is_file() for name in MONACO_SHA256):
+        print("  ✓ Monaco already installed")
+    else:
+        with tempfile.TemporaryDirectory() as work:
+            monaco_dir.mkdir(parents=True, exist_ok=True)
+            for name, sha256 in MONACO_SHA256.items():
+                staged = Path(work) / name
+                download_verified(
+                    f"https://raw.githubusercontent.com/thep0y/monaco-nerd-font/{MONACO_COMMIT}/original/{name}",
+                    staged,
+                    sha256,
+                )
+                shutil.copy2(staged, monaco_dir / name)
+        print(f"  ✓ Monaco -> {monaco_dir}")
+        changed = True
+    if changed:
+        run("fc-cache", "-f", str(fonts_root), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def install_ollama(_):

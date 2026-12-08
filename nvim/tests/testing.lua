@@ -214,6 +214,7 @@ local ok, failure = pcall(function()
     vim.opt.rtp:prepend(root .. "/nvim")
     vim.o.loadplugins = true
     require("config.lazy")
+    vim.g.taskbay = vim.tbl_extend("force", vim.g.taskbay or {}, { startup_agent = false })
     vim.g.dbs = vim.empty_dict()
     vim.g.db_ui_save_location = temp .. "/db-ui"
     vim.g.db_ui_tmp_query_location = temp .. "/queries"

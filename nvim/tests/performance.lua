@@ -8,7 +8,7 @@ dofile("nvim/lua/config/autocmds.lua")
 local file = vim.fn.tempname() .. ".log"
 vim.fn.writefile({ "before" }, file)
 vim.cmd.edit(vim.fn.fnameescape(file))
-assert(vim.bo.autoread, "Log buffers should allow automatic reload")
+assert(vim.opt_local.autoread:get(), "Log buffers should allow automatic reload")
 
 vim.fn.writefile({ "after" }, file)
 local changed = os.time() + 2

@@ -1,25 +1,22 @@
 local M = {}
 local client, buf, win, selected
 local active = {}
-local polling = false
 
 local function visible() return win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf end
 
-local function text(value)
+local function clean_text(value)
   return value
     :gsub("\27%[[0-?]*[ -/]*[@-~]", "")
     :gsub("\27%][^\7\27]*[\7]", "")
     :gsub("\27%][^\27]*\27\\", "")
-    :gsub("\r\n", "\n")
-    :gsub("\r", "\n")
+    :gsub("\r\n?", "\n")
     :gsub("[%z\1-\8\11\12\14-\31\127]", "")
 end
 
-local function read(path)
+local function read_tail(path)
   local file, err = io.open(path, "rb")
   if not file then return nil, err end
-  local size = file:seek("end")
-  local offset = math.max(0, size - 1024 * 1024)
+  local offset = math.max(0, file:seek("end") - 1024 * 1024)
   file:seek("set", offset)
   local content = file:read("*a")
   file:close()
@@ -30,7 +27,7 @@ function M.refresh()
   if not buf or not vim.api.nvim_buf_is_valid(buf) then return end
   local content = selected and selected.text or "Run a test to see its output."
   if selected and selected.file then
-    local output, err = read(selected.file)
+    local output, err = read_tail(selected.file)
     if output then
       content = (selected.text and selected.text .. "\n\n" or "") .. output
     else
@@ -41,7 +38,7 @@ function M.refresh()
       end
     end
   end
-  content = text(content)
+  content = clean_text(content)
   if content == "" then
     content = selected and selected.running and "Test process running; waiting for output." or "No output."
   end
@@ -51,25 +48,14 @@ function M.refresh()
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
   if visible() then
-    local name = selected and selected.source and vim.fs.basename(selected.source) or ""
+    local name = selected and selected.source and vim.fs.basename(selected.source):gsub("%%", "%%%%") or ""
     vim.wo[win].winbar = "%#Title# Output %*%#Comment#"
-      .. name:gsub("%%", "%%%%")
+      .. name
       .. "%*%=%#Comment#"
       .. (selected and selected.running and "running " or "results ")
       .. "%*"
     if follow then vim.api.nvim_win_set_cursor(win, { #lines, 0 }) end
   end
-end
-
-local function poll()
-  if polling or not visible() or not selected or not selected.running then return end
-  polling = true
-  vim.defer_fn(function()
-    polling = false
-    if not visible() then return end
-    M.refresh()
-    poll()
-  end, 200)
 end
 
 function M.buffer()
@@ -113,7 +99,6 @@ function M.open(opts)
     vim.wo[win].winhighlight = "WinBar:Normal,WinBarNC:Normal"
   end
   M.refresh()
-  poll()
   vim.api.nvim_set_current_win(opts.enter and win or source)
 end
 
@@ -123,52 +108,34 @@ function M.close()
 end
 
 function M.toggle()
-  if visible() then
-    M.close()
-  else
-    M.open()
-  end
-end
-
-function M.clear()
-  selected = nil
-  M.refresh()
+  if visible() then M.close() else M.open() end
 end
 
 function M.show(opts)
-  if type(opts) == "string" then opts = { position_id = opts } end
-  opts = opts or {}
+  opts = type(opts) == "string" and { position_id = opts } or (opts or {})
   local path, row = vim.api.nvim_buf_get_name(0), vim.api.nvim_win_get_cursor(0)[1] - 1
   require("nio").run(function()
-    local tree, adapter
     local id = opts.position_id or opts[1]
+    local tree, adapter
     if id then
       tree, adapter = client:get_position(id, opts)
     else
       tree, adapter = client:get_nearest(path, row, opts)
     end
     if not tree then
-      vim.notify(
-        "No test selected. Open a test file or select a test in the tree.",
-        vim.log.levels.WARN,
-        { title = "Tests" }
-      )
-      return
+      return vim.notify("No test selected. Open a test file or select a test in the tree.", vim.log.levels.WARN, { title = "Tests" })
     end
     for _, entry in pairs(active) do
       if entry.source == tree:data().path or vim.fs.relpath(entry.source, tree:data().path) then
         selected = entry
-        M.open(opts)
-        return
+        return M.open(opts)
       end
     end
     if client:is_running(tree:data().id, { adapter = adapter }) then
       selected = { text = "Test process starting; waiting for output.", running = true }
-      M.open(opts)
-      return
+      return M.open(opts)
     end
-    local result
-    local results = client:get_results(adapter)
+    local result, results = nil, client:get_results(adapter)
     for _, position in tree:iter() do
       local candidate = results[position.id]
       if candidate and (candidate.output or candidate.short) then
@@ -177,8 +144,7 @@ function M.show(opts)
       end
     end
     if not result then
-      vim.notify("No output yet for this test.", vim.log.levels.INFO, { title = "Tests" })
-      return
+      return vim.notify("No output yet for this test.", vim.log.levels.INFO, { title = "Tests" })
     end
     selected = { file = not opts.short and result.output or nil, text = result.short, pinned = true }
     M.open(opts)
@@ -186,25 +152,27 @@ function M.show(opts)
 end
 
 function M.attach(opts)
-  opts = type(opts) == "string" and { position_id = opts } or vim.tbl_extend("force", opts or {}, { enter = true })
-  M.show(opts)
+  opts = type(opts) == "string" and { position_id = opts } or (opts or {})
+  M.show(vim.tbl_extend("force", opts, { enter = true }))
 end
 
 function M.strategy(spec, context)
   spec.strategy = vim.tbl_extend("keep", spec.strategy or {}, require("neotest.config").strategies.integrated)
   local process = require("neotest.client.strategies.integrated")(spec)
   local entry = { file = process.output(), source = context.position.path, running = true }
-  active[entry] = entry
-  selected = entry
-  vim.schedule(function()
-    M.refresh()
-    poll()
+  active[entry], selected = entry, entry
+  vim.schedule(M.refresh)
+  -- Stream updates directly from Neotest's output accumulator instead of polling on a timer.
+  require("nio").run(function()
+    local stream = process.output_stream()
+    while stream() do
+      if selected == entry then vim.schedule(M.refresh) end
+    end
   end)
   local finish = process.result
   process.result = function()
     local result = finish()
-    entry.running = false
-    active[entry] = nil
+    entry.running, active[entry] = false, nil
     vim.schedule(M.refresh)
     return result
   end
@@ -227,12 +195,10 @@ return setmetatable(M, {
         local position = client:get_position(id, { adapter = adapter })
         if position and position:data().type == "test" then
           messages[#messages + 1] = result.short or (position:data().name .. ": " .. result.status)
-          for _, err in ipairs(result.errors or {}) do
-            messages[#messages + 1] = err.message
-          end
+          for _, err in ipairs(result.errors or {}) do messages[#messages + 1] = err.message end
           if result.output and not files[result.output] then
             files[result.output] = true
-            local output, err = read(result.output)
+            local output, err = read_tail(result.output)
             messages[#messages + 1] = output or ("Cannot read test output: " .. tostring(err))
           end
         end

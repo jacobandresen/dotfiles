@@ -1,7 +1,7 @@
 {
   "neovim": {
-    "x86_64": "ab757a1fd9ad307d53d2df4045698906a7ca3993d92260dd8fe49108712d57d0",
-    "arm64": "a3f8aa5590fd2ac930bcc5c9070b9ac1ec33461d262b6428874c5fc640f3f13c"
+    "x86_64": "bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12",
+    "arm64": "30a7b798b35426f6d3197c6b780f6f3860125c14f8cc12d10df1d43e60aee4eb"
   },
   "pi": {
     "Linux": {
@@ -26,5 +26,11 @@
     "aarch64": "733ec76717ceb59052a9609b9dadfb523b2df8eab57a54212872d10a58078ea2"
   },
   "font": "cdd389472e10e2261520140ff1b382b4f8a226af5fd0b2735b975d31151d9c3c",
+  "monaco": {
+    "Monaco-Regular.ttf": "cf739e0270be3eef738d78adc3f6636278ea94c8aeab6ce79d922717c38d1e11",
+    "Monaco-Bold.ttf": "062ac4445d7c6d86c653b47cda4eb1dc3801bd43ac01cef085b3fd4965452ea3",
+    "Monaco-Italic.ttf": "9ce05fc364f402a096297552d0551849aef22a27c22bc22a1b6637d5b358025f",
+    "Monaco-BoldItalic.ttf": "d1f8b4a7a497faecf513723674232dfe42745c4ccd984c67e008a3c8c480247d"
+  },
   "homebrew": "5f333bbe53bc490e51e7ccb1df8779b3dd6ee73a1a7379efda216edb08ccb148"
 }

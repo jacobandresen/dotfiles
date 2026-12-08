@@ -15,27 +15,24 @@ return {
   -- formatters; LazyVim owns conform's config and format-on-save, so only opts here
   {
     "stevearc/conform.nvim",
-    opts = {
+    opts = function(_, opts)
       -- lua (stylua) and sh (shfmt) are already set by LazyVim
-      formatters_by_ft = {
-        javascript = { "prettier" },
-        typescript = { "prettier" },
-        javascriptreact = { "prettier" },
-        typescriptreact = { "prettier" },
+      opts.formatters_by_ft = vim.tbl_extend("force", opts.formatters_by_ft or {}, {
         json = { "jq" },
-        jsonc = { "prettier" },
         rust = { "rustfmt" },
         cpp = { "clang-format" },
         c = { "clang-format" },
         cs = { "csharpier" },
-        yaml = { "prettier" },
-        markdown = { "prettier" },
-        html = { "prettier" },
-        css = { "prettier" },
-        python = { "black", "isort" },
+        python = { "ruff_organize_imports", "ruff_format" },
         go = { "goimports" }, -- goimports also does gofmt's formatting
-      },
-    },
+      })
+      for _, ft in ipairs({
+        "javascript", "typescript", "javascriptreact", "typescriptreact",
+        "jsonc", "yaml", "markdown", "html", "css",
+      }) do
+        opts.formatters_by_ft[ft] = { "prettier" }
+      end
+    end,
   },
 
   -- ensure parsers for every language we debug/edit are installed
@@ -49,7 +46,7 @@ return {
     end,
   },
 
-  -- database support
+  -- database support (util.sidebars closes sibling sidebars automatically on FileType/BufWinEnter)
   {
     "kristijanhusak/vim-dadbod-ui",
     dependencies = {
@@ -58,15 +55,7 @@ return {
     },
     cmd = { "DBUI", "DBUIToggle", "DBUIClose" },
     keys = {
-      {
-        "<leader>Du",
-        function()
-          require("util.sidebars").keep("database")
-          vim.cmd.DBUIToggle()
-        end,
-        desc = "DB Toggle UI",
-      },
-      -- the selection, or the whole buffer, against the buffer's database
+      { "<leader>Du", "<cmd>DBUIToggle<cr>", desc = "DB Toggle UI" },
       { "<leader>De", function() require("util.db").execute("%") end, desc = "DB Execute Query" },
       { "<leader>De", function() require("util.db").execute("'<,'>") end, mode = "x", desc = "DB Execute Selection" },
     },

@@ -1,5 +1,6 @@
 -- Only additions/deviations; LazyVim already provides window resize
--- (<C-arrows>), line moving (<A-j>/<A-k>), and tabs (<leader><tab>...).
+-- (<C-arrows>), line moving (<A-j>/<A-k>), tabs (<leader><tab>...), and
+-- Snacks explorer toggling (<leader>e via the snacks_explorer extra).
 local map = vim.keymap.set
 
 -- delete single character without copying into register
@@ -25,23 +26,7 @@ map("n", "<leader>sB", function() Snacks.picker.lines({ matcher = { fuzzy = fals
 
 -- lazydocker, next to LazyVim's <leader>gg (Lazygit)
 map("n", "<leader>gd", function() Snacks.lazydocker() end, { desc = "Lazydocker" })
-map(
-  "n",
-  "<leader>gD",
-  function() require("taskbay").review() end,
-  { desc = "Changed Files (Diff)" }
-)
-
--- Toggle the Snacks explorer from either its sidebar or the editing window.
-map("n", "<leader>e", function()
-  local explorers = Snacks.picker.get({ source = "explorer" })
-  if #explorers > 0 then
-    for _, picker in ipairs(explorers) do picker:close() end
-  else
-    require("util.sidebars").keep("files")
-    Snacks.explorer({ cwd = LazyVim.root() })
-  end
-end, { desc = "Toggle File Explorer" })
+map("n", "<leader>gD", function() require("taskbay").review() end, { desc = "Changed Files (Diff)" })
 
 -- LSP restart next to LazyVim's <leader>cl (Lsp Info)
 map("n", "<leader>cL", "<cmd>lsp restart<cr>", { desc = "Restart LSP" })
@@ -50,6 +35,4 @@ map("n", "<leader>cF", function()
 end, { desc = "Fix All Diagnostics" })
 
 -- text transforms (JSON/URL/HTML/Base64) on the selection or whole buffer
-local transform = require("util.transform")
-map("n", "<leader>ct", transform.pick, { desc = "Transform Buffer" })
-map("x", "<leader>ct", transform.pick, { desc = "Transform Selection" })
+map({ "n", "x" }, "<leader>ct", function() require("util.transform").pick() end, { desc = "Transform Text" })

@@ -13,9 +13,6 @@ end
 local function content(buf)
   return table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
 end
-local function select(keys)
-  vim.cmd("normal! " .. keys .. "\27")
-end
 local function choice(name)
   for _, item in ipairs(transform.transformations) do
     if item.name == name then return item end
@@ -24,32 +21,47 @@ local function choice(name)
 end
 local callback
 vim.ui.select = function(_, _, done) callback = done end
+local function run(name)
+  callback = nil
+  transform.pick()
+  if callback then callback(choice(name)) end
+end
 local failures = {}
 local function check(condition, message)
   if not condition then failures[#failures + 1] = message end
 end
 
 local buf = buffer({ " a b " })
-transform.run("URL Encode", false)
+run("URL Encode")
 check(content(buf) == "%20a%20b%20", "URL encode must preserve surrounding spaces")
-transform.run("URL Decode", false)
+run("URL Decode")
 check(content(buf) == " a b ", "URL conversion must round-trip whitespace")
+
+buf = buffer({ '{"a":1}' })
+run("JSON Prettify")
+check(content(buf) == '{\n  "a": 1\n}', "JSON prettify must format via jq")
+run("JSON Minify")
+check(content(buf) == '{"a":1}', "JSON minify must compact via jq")
 
 buf = buffer({ "aéz" })
 api.nvim_win_set_cursor(0, { 1, 1 })
-select("v")
-transform.run("Base64 Encode", true)
+vim.cmd("normal! v")
+run("Base64 Encode")
 check(content(buf) == "aw6k=z", "Character selection must include the full UTF-8 character")
 
 buf = buffer({ "untouched", "<first>", "<second>", "untouched" })
 api.nvim_win_set_cursor(0, { 2, 3 })
-select("Vj")
-transform.run("HTML Escape", true)
+vim.cmd("normal! Vj")
+run("HTML Escape")
 check(content(buf) == "untouched\n&lt;first&gt;\n&lt;second&gt;\nuntouched", "Line selection must preserve adjacent lines")
+api.nvim_win_set_cursor(0, { 2, 0 })
+vim.cmd("normal! Vj")
+run("HTML Unescape")
+check(content(buf) == "untouched\n<first>\n<second>\nuntouched", "HTML unescape must restore entities")
 
 buf = buffer({ "<first>", "<second>" })
-select("\22jl")
-transform.run("HTML Escape", true)
+vim.cmd("normal! \22jl")
+run("HTML Escape")
 check(content(buf) == "<first>\n<second>", "Unsupported rectangular selection must not change surrounding text")
 
 local original = buffer({ "<original>" })

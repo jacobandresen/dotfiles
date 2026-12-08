@@ -21,17 +21,9 @@ return {
       { "<leader>tl", function() require("neotest").run.run_last() end, desc = "Rerun Last Test" },
       { "<leader>tS", function() require("neotest").run.stop() end, desc = "Stop Test Run" },
       { "<leader>ta", function() require("neotest").run.attach() end, desc = "Attach to Running Test" },
-      {
-        "<leader>to",
-        function() require("neotest").output.open({ enter = true, auto_close = false }) end,
-        desc = "Test Output",
-      },
+      { "<leader>to", function() require("neotest").output.open({ enter = true, auto_close = false }) end, desc = "Test Output" },
       { "<leader>tO", function() require("neotest").output_panel.toggle() end, desc = "Toggle Test Output Panel" },
-      {
-        "<leader>tw",
-        function() require("neotest").watch.toggle(vim.api.nvim_buf_get_name(0)) end,
-        desc = "Watch Test File",
-      },
+      { "<leader>tw", function() require("neotest").watch.toggle(vim.api.nvim_buf_get_name(0)) end, desc = "Watch Test File" },
     },
     opts = function()
       local testing = require("util.testing")
@@ -73,41 +65,15 @@ return {
     end,
     config = function(_, opts)
       local neotest = require("neotest")
-      require("util.testing").configure_summary()
+      local testing = require("util.testing")
+      testing.configure_summary()
       neotest.setup(opts)
-      local run = neotest.run.run
-      local run_last, stop = neotest.run.run_last, neotest.run.stop
-      local last_directory
-      neotest.run.run = function(args)
-        local selection = type(args) == "string" and { args } or args or {}
-        local path = selection[1]
-        local stat = path and vim.uv.fs_stat(path)
-        if stat and stat.type == "directory" then
-          last_directory = vim.deepcopy(selection)
-          return neotest.test_workspace.run_directory(path, selection, run)
-        end
-        last_directory = nil
-        return run(args)
-      end
-      neotest.run.run_last = function(args)
-        if last_directory then return neotest.run.run(vim.tbl_extend("force", last_directory, args or {})) end
-        return run_last(args)
-      end
-      neotest.run.stop = function(args)
-        local selection = type(args) == "string" and { args } or args or {}
-        local path = selection[1]
-        local stat = path and vim.uv.fs_stat(path)
-        if stat and stat.type == "directory" then return neotest.test_workspace.stop_directory(path) end
-        return stop(args)
-      end
-      neotest.output_panel = neotest.test_output
-      neotest.output.open = neotest.test_output.show
-      neotest.run.attach = neotest.test_output.attach
+      require("util.test_workspace").attach_neotest(neotest)
       vim.api.nvim_create_user_command("TestView", function(args)
         if args.args ~= "" or args.bang then
-          require("util.testing").open_view(args.args ~= "" and vim.fn.expand(args.args) or nil, args.bang)
+          testing.open_view(args.args ~= "" and vim.fn.expand(args.args) or nil, args.bang)
         else
-          require("util.testing").toggle_view()
+          testing.toggle_view()
         end
       end, { nargs = "?", complete = "dir", bang = true })
     end,

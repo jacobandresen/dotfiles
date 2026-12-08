@@ -188,7 +188,13 @@ class InstallerTests(unittest.TestCase):
                             for call in command.call_args_list))
 
     def test_existing_font_skips_installation(self):
-        with patch.object(dotfiles, "run", return_value=subprocess.CompletedProcess([], 0, "Hack Nerd Font Mono", "")) as command, \
+        home = self.root / "home"
+        monaco = home / ".local/share/fonts/Monaco"
+        monaco.mkdir(parents=True)
+        for name in dotfiles.MONACO_SHA256:
+            (monaco / name).write_bytes(b"ttf")
+        with patch.object(dotfiles, "HOME", home), \
+             patch.object(dotfiles, "run", return_value=subprocess.CompletedProcess([], 0, "Hack Nerd Font Mono\nMonaco", "")) as command, \
              contextlib.redirect_stdout(io.StringIO()):
             dotfiles.install_fonts(None)
         command.assert_called_once()

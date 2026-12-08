@@ -15,8 +15,6 @@ return {
         "codelldb",
         "js-debug-adapter",
         "prettier",
-        "black",
-        "isort",
         "clang-format",
         "goimports",
         "csharpier",
@@ -106,6 +104,7 @@ return {
       { "<leader>rc", function()
         require("snacks").terminal.open({ "cargo", "clippy" }, { cwd = LazyVim.root(), auto_close = false })
       end, ft = "rust", desc = "Cargo Clippy" },
+      { "<leader>dD", "<cmd>RustLsp debuggables<cr>", ft = "rust", desc = "Rust Debuggables" },
     },
     ft = { "rust" },
     config = function()

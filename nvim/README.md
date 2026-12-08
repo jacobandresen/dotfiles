@@ -1,81 +1,72 @@
 # Neovim Configuration
 
-A Neovim configuration built on LazyVim, with the pi coding agent and the
-[taskbay.nvim](https://github.com/jacobandresen/taskbay.nvim) plugin for task workspaces.
+A lean Neovim configuration built on LazyVim, with local FIM ghost-text
+(`minuet-ai.nvim` + Ollama `qwen2.5-coder:1.5b-base`), the `pi` coding agent,
+and [taskbay.nvim](https://github.com/jacobandresen/taskbay.nvim) for task workspaces.
 
-## Prerequisites
+External binaries, language toolchains, and test suites: [DEPENDENCIES.md](DEPENDENCIES.md).
 
-Only edit files inside this directory. Do not touch files inside plugin library paths.
+## AI & Task Workspaces (`lua/plugins/ai.lua`)
 
-External tools this config expects: [DEPENDENCIES.md](DEPENDENCIES.md).
-
-## AI Integration
-
-Only pi-agent is available in a terminal split. New sessions use pi-agent's configured
-default model, with the pinned pi-subagents extension for foreground delegation using the
-active session model. Keep the AI menu and keymaps limited to pi.
-
-## Tasks (taskbay)
-
-[taskbay.nvim](https://github.com/jacobandresen/taskbay.nvim) is installed by lazy.nvim (latest `main`) from
-`lua/plugins/ai.lua` with this config's options: three agents at most (matching
-`OLLAMA_NUM_PARALLEL`), pi with the Retrobox theme, and the state directory of
-the earlier pi-issues workflow, so existing workspaces keep working.
-
-Tasks are local `.tasks/*.md` files by default and stay offline; the GitHub
-integration is off until `Space a G` (or `remote_enabled = true`) turns it on.
-`Space a w` is the hub: every task action is a key in its panel, and the footer
-lists the ones the selected row supports.
+- **Inline ghost text (`minuet-ai.nvim`)**: `<A-a>` accept all, `<A-l>` line,
+  `<A-w>` word, `<A-z>` *n* lines, `<A-[>` / `<A-]>` cycle, `<A-e>` dismiss.
+- **Coding agent (`pi` + `taskbay.nvim`)**: Only `pi` is available in terminal
+  splits, using its configured default model and Retrobox theme
+  (`themes/pi-retrobox.json`). Tasks default to local `.tasks/*.md` files and
+  stay offline until GitHub integration is toggled on (`Space a G`).
 
 | Key | Action |
 | --- | --- |
-| `Space a w` | Task panel: `Enter` starts / opens a task, `d` diff, `m` finish, `?` all keys |
-| `Space a n` | Write a new task; `:write` creates it in `.tasks/` |
-| `Space a p` / `F6` | Start, show or hide the current tab's pi |
+| `Space a w` | Task panel (`Enter` open/start, `d` diff, `m` finish, `?` keys) |
+| `Space a n` | Write a new task (`:write` creates it in `.tasks/`) |
+| `Space a p` / `F6` | Start, show or hide the current tab's `pi` |
 | `Space a v` / `Space a s` / `Space a r` | Task text / send file or selection / reviewer request |
 | `Space g D` | Changed files of the current task |
-| `Space a G` | GitHub integration on / off |
+| `Space a G` | Toggle GitHub integration |
 | `Space a q` | Stop agents and quit |
 
-The plugin's tests live in its own repository.
+## Test Explorer (`lua/plugins/testing.lua`)
 
-## Other Keys
-
-### Test Explorer
+Only one left sidebar is open per tab (File Explorer `Space e`, Test Explorer
+`Space t s`, or Dadbod `Space D u`). Opening the test view discovers C#, Python,
+JS/TS (Vitest/Jest), and Rust unit tests recursively across nested subprojects
+(excluding `e2e`, `integration`, and `*IntegrationTests` folders) without running
+them. `:TestView [dir]` opens a workspace; `:TestView! [dir]` rescans it.
+Project headers and directory rows are runnable (`r` / `Space t r`) and
+cancellable (`u` / `Space t S`).
 
 | Key | Action |
 | --- | --- |
 | `Space t s` / `:TestView` | Toggle the test tree and output panel |
-| `Space t r` | Run the selected tree row, or the nearest test in code |
+| `Space t r` | Run the selected tree row (test, folder, or header), or nearest test in code |
 | `Space t t` | Run the current file and show the view |
 | `Space t T` | Run tests in the current file's directory |
-| `Space t l` | Run the last selection |
-| `Space t S` | Stop the selected running test |
-| `Space t a` | Attach to the running test's live process output |
+| `Space t l` | Rerun the last selection (including full folder selections) |
+| `Space t S` | Stop the selected running test or folder |
+| `Space t a` | Attach to the running test's live output |
 | `Space t o` | Open the selected test's output and failure details |
 | `Space t O` | Toggle the bottom output panel |
-| `Space t w` | Toggle watch mode for this test file |
+| `Space t w` | Toggle watch mode for the current test file |
 
-### Database Support (Dadbod)
+## Databases (`lua/plugins/editor.lua`, `lua/util/db.lua`)
 
-Install client for databases you use: sqlite3, psql or mysql.
+Connections and saved queries live under `stdpath("data")/db_ui`. Saving SQL
+does **not** execute it. Standalone SQL buffers can also use `b:db`, `g:db`,
+`w:db`, `t:db`, or `DATABASE_URL`.
 
 | Key | Action |
 | --- | --- |
-| `Space D u` | Open the drawer |
-| `A` | Add a connection in the drawer |
-| `R` | Edit connections in the drawer |
-| `DBUIFindBuffer` | Assign an existing SQL buffer to a connection |
+| `Space D u` | Toggle the Dadbod UI drawer (`A` add connection, `R` reload, `Esc` close) |
+| `:DBUIFindBuffer` | Assign an existing SQL buffer to a connection |
 | `Space D e` | Execute the whole query buffer, or selected lines in Visual mode |
-| `Space E` | Execute selected lines in Visual mode (buffer-local) |
-| `Space W` | Save a scratch query |
+| `Space E` / `Space W` | Edit bind `:parameters` / save scratch query (buffer-local) |
 
-### Text Transforms
+## Text Transforms & Extra Shortcuts (`lua/config/keymaps.lua`)
 
 | Key | Action |
 | --- | --- |
-| `<leader>ct` | Invoke text transforms on selection or buffer |
-
-Transforms support character selections, whole-line selections and whole buffers.
-Rectangular selections are rejected.
-
+| `Space c t` | JSON (prettify/minify/escape/unescape), URL, HTML, or Base64 transform on selection or buffer |
+| `Space c F` / `Space c L` | Apply `source.fixAll` / restart LSP |
+| `Space f I` / `Space s B` | Find files including ignored / exact buffer-line search |
+| `Space g d` | Lazydocker |
+| `Space r c` / `Space d D` | Cargo Clippy / Rust debuggables (`rust` buffers) |

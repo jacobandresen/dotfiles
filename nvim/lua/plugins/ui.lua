@@ -9,7 +9,10 @@ return {
   },
   { "akinsho/bufferline.nvim", enabled = false },
   { "folke/noice.nvim", enabled = false }, -- native cmdline/messages
+  { "MunifTanjim/nui.nvim", enabled = false }, -- only pulled in by noice
   { "folke/todo-comments.nvim", enabled = false },
+  { "folke/tokyonight.nvim", enabled = false }, -- retrobox is built in
+  { "catppuccin/nvim", enabled = false },
 
   {
     "folke/snacks.nvim",

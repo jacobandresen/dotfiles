@@ -1,62 +1,77 @@
--- Text transformations (JSON, URL, HTML, Base64) piped through external
--- tools, applied to the visual selection or the whole buffer.
+-- Text transformations (JSON, URL, HTML, Base64) applied to the visual
+-- selection or the whole buffer. Only JSON shells out to jq; URL, HTML and
+-- Base64 run in-process on Neovim 0.12's Lua runtime.
 local M = {}
 
--- Homebrew prefixes GNU coreutils; its base64 supports the flags below.
-local base64 = vim.fn.executable("gbase64") == 1 and "gbase64" or "base64"
-local py = [[python3 -c "import sys,%s;print(%s(sys.stdin.read()%s),end='')"]]
+local html_entities = { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;", ["'"] = "&#x27;" }
+local html_named = { amp = "&", lt = "<", gt = ">", quot = '"', apos = "'" }
 
-M.transformations = {
-  { name = "JSON Prettify", cmd = "jq ." },
-  { name = "JSON Minify", cmd = "jq -c ." },
-  { name = "JSON Escape", cmd = "jq -Rs ." },
-  { name = "JSON Unescape", cmd = "jq -r ." },
-  { name = "URL Encode", cmd = py:format("urllib.parse", "urllib.parse.quote", "") },
-  { name = "URL Decode", cmd = py:format("urllib.parse", "urllib.parse.unquote", "") },
-  { name = "HTML Escape", cmd = py:format("html", "html.escape", "") },
-  { name = "HTML Unescape", cmd = py:format("html", "html.unescape", "") },
-  { name = "Base64 Encode", cmd = base64 .. " -w0" },
-  { name = "Base64 Decode", cmd = base64 .. " -d" },
-}
-
--- returns the text plus its {row, col} start/end, or nil range for the buffer
-local function get_text(mode)
-  if mode == "v" or mode == "V" then
-    local s, e = vim.fn.getpos("'<"), vim.fn.getpos("'>")
-    local start_row, start_col = s[2] - 1, s[3] - 1
-    local end_row, end_col = e[2] - 1, e[3]
-    local end_line = vim.api.nvim_buf_get_lines(0, end_row, end_row + 1, false)[1] or ""
-    if mode == "V" then
-      start_col, end_col = 0, #end_line
-    else
-      -- Visual marks point at the first byte of the final character.
-      local character = vim.fn.strcharpart(end_line:sub(end_col), 0, 1)
-      end_col = math.min(end_col - 1 + #character, #end_line)
-    end
-    local lines = vim.api.nvim_buf_get_text(0, start_row, start_col, end_row, end_col, {})
-    return table.concat(lines, "\n"), { start_row, start_col, end_row, end_col }
+local function jq(...)
+  local args = { "jq", ... }
+  return function(s)
+    local res = vim.system(args, { stdin = s, text = true }):wait()
+    if res.code ~= 0 then return nil, vim.trim(res.stderr ~= "" and res.stderr or res.stdout) end
+    return (res.stdout:gsub("\n$", ""))
   end
-  return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"), nil
 end
 
-local function capture(mode)
+M.transformations = {
+  { name = "JSON Prettify", fn = jq(".") },
+  { name = "JSON Minify", fn = jq("-c", ".") },
+  { name = "JSON Escape", fn = jq("-Rs", ".") },
+  { name = "JSON Unescape", fn = jq("-r", ".") },
+  { name = "URL Encode", fn = function(s) return vim.uri_encode(s, "rfc2396") end },
+  { name = "URL Decode", fn = vim.uri_decode },
+  { name = "HTML Escape", fn = function(s) return (s:gsub("[&<>\"']", html_entities)) end },
+  {
+    name = "HTML Unescape",
+    fn = function(s)
+      return (s:gsub("&(#?x?[%w]+);", function(e)
+        if html_named[e] then return html_named[e] end
+        local hex = e:match("^#[xX](%x+)$")
+        local code = hex and tonumber(hex, 16) or tonumber(e:match("^#(%d+)$"))
+        return code and vim.fn.nr2char(code) or ("&" .. e .. ";")
+      end))
+    end,
+  },
+  { name = "Base64 Encode", fn = vim.base64.encode },
+  {
+    name = "Base64 Decode",
+    fn = function(s)
+      local ok, out = pcall(vim.base64.decode, (s:gsub("%s+", "")))
+      if not ok then return nil, out end
+      return out
+    end,
+  },
+}
+
+local function capture()
+  local mode = vim.fn.mode()
   if mode == "\22" then
-    vim.notify("Transforms need a character or line selection; block selections are not supported", vim.log.levels.WARN)
-    return
+    vim.cmd("normal! \27")
+    return vim.notify("Transforms need a character or line selection; block selections are not supported", vim.log.levels.WARN)
+  end
+  local text, range
+  if mode == "v" or mode == "V" then
+    local p1, p2 = vim.fn.getpos("v"), vim.fn.getpos(".")
+    local region = vim.fn.getregionpos(p1, p2, { type = mode, exclusive = false })
+    local s, e = region[1][1], region[#region][2]
+    range = { s[2] - 1, math.max(0, s[3] - 1), e[2] - 1, e[3] }
+    text = table.concat(vim.fn.getregion(p1, p2, { type = mode, exclusive = false }), "\n")
+    vim.cmd("normal! \27")
+  else
+    text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
   end
   if not vim.bo.modifiable then
-    vim.notify("This buffer is read-only; switch to Edit mode before transforming", vim.log.levels.WARN)
-    return
+    return vim.notify("This buffer is read-only; switch to Edit mode before transforming", vim.log.levels.WARN)
   end
-  local text, range = get_text(mode)
   if text == "" then
-    vim.notify("No text to transform", vim.log.levels.WARN)
-    return
+    return vim.notify("No text to transform", vim.log.levels.WARN)
   end
   return { buf = vim.api.nvim_get_current_buf(), tick = vim.b.changedtick, text = text, range = range }
 end
 
-local function apply(cmd, snapshot)
+local function apply(fn, snapshot)
   local buf, range = snapshot.buf, snapshot.range
   if not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_buf_is_loaded(buf) then
     return vim.notify("The transform buffer was closed", vim.log.levels.WARN)
@@ -67,15 +82,11 @@ local function apply(cmd, snapshot)
   if not vim.bo[buf].modifiable then
     return vim.notify("The transform buffer is now read-only", vim.log.levels.WARN)
   end
-  local result = vim.fn.system(cmd, snapshot.text)
-  if vim.v.shell_error ~= 0 then
-    vim.notify("Transform failed: " .. result, vim.log.levels.ERROR)
-    return
+  local result, err = fn(snapshot.text)
+  if not result then
+    return vim.notify("Transform failed: " .. tostring(err), vim.log.levels.ERROR)
   end
-  local lines = vim.split(result, "\n")
-  if #lines > 1 and lines[#lines] == "" then
-    table.remove(lines)
-  end
+  local lines = vim.split(result, "\n", { plain = true })
   if range then
     vim.api.nvim_buf_set_text(buf, range[1], range[2], range[3], range[4], lines)
   else
@@ -84,32 +95,14 @@ local function apply(cmd, snapshot)
 end
 
 function M.pick()
-  local mode = vim.fn.mode()
-  if mode == "v" or mode == "V" or mode == "\22" then
-    -- leave visual mode so the '< and '> marks are set
-    vim.cmd("normal! \27")
-  end
-  local snapshot = capture(mode)
+  local snapshot = capture()
   if not snapshot then return end
   vim.ui.select(M.transformations, {
     prompt = "Transform",
     format_item = function(t) return t.name end,
   }, function(choice)
-    if choice then
-      apply(choice.cmd, snapshot)
-    end
+    if choice then apply(choice.fn, snapshot) end
   end)
-end
-
--- one transformation by name, on the selection when `visual`, else the
--- whole buffer (for the Edit > Transform menu, which has left Visual mode)
-function M.run(name, visual)
-  for _, t in ipairs(M.transformations) do
-    if t.name == name then
-      local snapshot = capture(visual and vim.fn.visualmode() or "n")
-      if snapshot then return apply(t.cmd, snapshot) end
-    end
-  end
 end
 
 return M

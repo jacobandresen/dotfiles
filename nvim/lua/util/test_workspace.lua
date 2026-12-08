@@ -1,10 +1,18 @@
 local M = {}
 local client
-local scanned, scanning = {}, {}
-local batches = {}
+local scanned, scanning, batches = {}, {}, {}
+
+local function norm(path) return vim.fs.normalize(vim.fn.fnamemodify(path, ":p")) end
+
+local function directory_arg(args)
+  local sel = type(args) == "string" and { args } or args or {}
+  local path = sel[1]
+  local stat = path and vim.uv.fs_stat(path)
+  return stat and stat.type == "directory" and path or nil, sel
+end
 
 function M.is_complete(root)
-  root = vim.fs.normalize(vim.fn.fnamemodify(root, ":p"))
+  root = norm(root)
   return scanned[root] == true and not scanning[root]
 end
 
@@ -12,6 +20,7 @@ function M.find_tests(root)
   local nio = require("nio")
   local directories, tests = { root }, {}
   local adapters = require("neotest.config").adapters
+  local filter_dir = require("util.testing").filter_dir
   while #directories > 0 do
     local dir = table.remove(directories)
     local err, scan = nio.uv.fs_scandir(dir)
@@ -20,7 +29,7 @@ function M.find_tests(root)
     while true do
       local name, kind = vim.uv.fs_scandir_next(scan)
       if not name then break end
-      if kind == "directory" and require("util.testing").filter_dir(name) then
+      if kind == "directory" and filter_dir(name) then
         directories[#directories + 1] = vim.fs.joinpath(dir, name)
       elseif kind == "file" then
         local path = vim.fs.joinpath(dir, name)
@@ -28,8 +37,7 @@ function M.find_tests(root)
           nio.scheduler()
           if adapter.is_test_file(path) then
             nio.scheduler()
-            local project = adapter.root(path) or dir
-            local key = adapter.name .. ":" .. project
+            local key = adapter.name .. ":" .. (adapter.root(path) or dir)
             if not tests[key] then tests[key] = path end
           end
         end
@@ -42,15 +50,13 @@ function M.find_tests(root)
 end
 
 function M.discover(root, refresh)
-  root = vim.fs.normalize(vim.fn.fnamemodify(root, ":p"))
+  root = norm(root)
   if scanning[root] or (scanned[root] and not refresh) then return end
   scanning[root] = true
   require("nio").run(function()
     local ok, err = xpcall(function()
       -- A file selects its language adapter; a directory can match an unrelated parent adapter.
-      for _, path in ipairs(M.find_tests(root)) do
-        client:get_position(path)
-      end
+      for _, path in ipairs(M.find_tests(root)) do client:get_position(path) end
       scanned[root] = true
     end, debug.traceback)
     scanning[root] = nil
@@ -64,8 +70,7 @@ function M.directory_runs(path)
   for _, adapter in ipairs(state.adapter_ids()) do
     local tree = state.positions(adapter)
     if tree then
-      local node = tree:get_key(path)
-      if not node and vim.fs.relpath(path, tree:data().path) then node = tree end
+      local node = tree:get_key(path) or (vim.fs.relpath(path, tree:data().path) and tree or nil)
       if node then
         for _, position in node:iter() do
           if position.type == "test" then
@@ -81,25 +86,24 @@ function M.directory_runs(path)
 end
 
 function M.run_directory(path, args, run)
-  path = vim.fs.normalize(vim.fn.fnamemodify(path, ":p"))
+  path = norm(path)
   if batches[path] then
-    vim.notify("Tests are already running for " .. path, vim.log.levels.WARN, { title = "Tests" })
-    return
+    return vim.notify("Tests are already running for " .. path, vim.log.levels.WARN, { title = "Tests" })
   end
   local batch = { cancelled = false }
   batches[path] = batch
   return require("nio").run(function()
-    require("nio").scheduler()
+    local nio = require("nio")
+    nio.scheduler()
     M.discover(path)
     while scanning[path] do
-      require("nio").sleep(50)
-      require("nio").scheduler()
+      nio.sleep(50)
+      nio.scheduler()
     end
     if not scanned[path] then return end
     local runs = M.directory_runs(path)
     if #runs == 0 then
-      vim.notify("No unit tests discovered in " .. path, vim.log.levels.WARN, { title = "Tests" })
-      return
+      return vim.notify("No unit tests discovered in " .. path, vim.log.levels.WARN, { title = "Tests" })
     end
     for _, selection in ipairs(runs) do
       if batch.cancelled then break end
@@ -112,7 +116,7 @@ function M.run_directory(path, args, run)
 end
 
 function M.stop_directory(path)
-  path = vim.fs.normalize(vim.fn.fnamemodify(path, ":p"))
+  path = norm(path)
   for root, batch in pairs(batches) do
     if vim.fs.relpath(path, root) then batch.cancelled = true end
   end
@@ -128,6 +132,32 @@ function M.stop_directory(path)
       end
     end
   end)
+end
+
+function M.attach_neotest(neotest)
+  local run, run_last, stop = neotest.run.run, neotest.run.run_last, neotest.run.stop
+  local last_directory
+  neotest.run.run = function(args)
+    local dir, sel = directory_arg(args)
+    if dir then
+      last_directory = vim.deepcopy(sel)
+      return neotest.test_workspace.run_directory(dir, sel, run)
+    end
+    last_directory = nil
+    return run(args)
+  end
+  neotest.run.run_last = function(args)
+    if last_directory then return neotest.run.run(vim.tbl_extend("force", last_directory, args or {})) end
+    return run_last(args)
+  end
+  neotest.run.stop = function(args)
+    local dir = directory_arg(args)
+    if dir then return neotest.test_workspace.stop_directory(dir) end
+    return stop(args)
+  end
+  neotest.output_panel = neotest.test_output
+  neotest.output.open = neotest.test_output.show
+  neotest.run.attach = neotest.test_output.attach
 end
 
 return setmetatable(M, {

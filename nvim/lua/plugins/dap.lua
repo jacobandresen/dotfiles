@@ -1,5 +1,6 @@
--- Adapters/configurations for C, C++ and Rust (codelldb) and JS/TS
--- (js-debug) live here; C# is handled by nvim-dap-cs below.
+-- Adapters/configurations for C/C++/Rust (codelldb), C# (netcoredbg) and
+-- JS/TS (js-debug). Rust targets can also be built & debugged directly via
+-- rustaceanvim (`:RustLsp debuggables` / `<leader>dD`).
 local mason = vim.fn.stdpath("data") .. "/mason"
 
 local function evaluate()
@@ -7,12 +8,9 @@ local function evaluate()
   if not mode:match("^[vV\22]") then
     return require("dapui").eval(nil, { enter = true })
   end
+  local expr = table.concat(vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), { type = mode }), "\n")
   vim.cmd("normal! \27")
-  local expression = table.concat(vim.fn.getregion(vim.fn.getpos("'<"), vim.fn.getpos("'>"), {
-    type = mode,
-    exclusive = vim.o.selection == "exclusive",
-  }), "\n")
-  if expression ~= "" then require("dapui").eval(expression, { enter = true }) end
+  if expr ~= "" then require("dapui").eval(expr, { enter = true }) end
 end
 
 local function add_watch()
@@ -21,26 +19,16 @@ local function add_watch()
   end)
 end
 
-local function lldb_launch(name, dir)
+local function launch_program(name, adapter, prompt, dir)
   return {
     name = name,
-    type = "codelldb",
+    type = adapter,
     request = "launch",
-    program = function()
-      return vim.fn.input("Executable: ", vim.fn.getcwd() .. dir, "file")
-    end,
+    program = function() return vim.fn.input(prompt, vim.fn.getcwd() .. dir, "file") end,
     cwd = "${workspaceFolder}",
     stopOnEntry = false,
   }
 end
-
-local lldb_attach = {
-  name = "Attach to process",
-  type = "codelldb",
-  request = "attach",
-  pid = function() return require("dap.utils").pick_process() end,
-  cwd = "${workspaceFolder}",
-}
 
 return {
   {
@@ -60,40 +48,53 @@ return {
       { "<S-F9>", function() require("dap").continue() end,              desc = "Start / Continue" },
 
       -- Breakpoints
-      { "<leader>db",  function() require("dap").toggle_breakpoint() end, desc = "Toggle Breakpoint" },
-      { "<leader>dB",  function() require("dap").set_breakpoint(vim.fn.input("Condition: ")) end, desc = "Conditional Breakpoint" },
-      { "<leader>dl",  function() require("dap").set_breakpoint(nil, nil, vim.fn.input("Log: ")) end, desc = "Logpoint" },
-      { "<leader>dC",  function() require("dap").clear_breakpoints() end, desc = "Clear Breakpoints" },
+      { "<leader>db", function() require("dap").toggle_breakpoint() end, desc = "Toggle Breakpoint" },
+      { "<leader>dB", function() require("dap").set_breakpoint(vim.fn.input("Condition: ")) end, desc = "Conditional Breakpoint" },
+      { "<leader>dl", function() require("dap").set_breakpoint(nil, nil, vim.fn.input("Log: ")) end, desc = "Logpoint" },
+      { "<leader>dC", function() require("dap").clear_breakpoints() end, desc = "Clear Breakpoints" },
 
       -- Session / UI
-      { "<leader>dr",  function() require("dap").restart() end,          desc = "Restart" },
-      { "<leader>du",  function() require("dapui").toggle() end,         desc = "Toggle UI" },
-      { "<leader>ds",  function() require("dapui").float_element("stacks", { enter = true }) end, desc = "Call Stack" },
-      { "<leader>de",  evaluate, desc = "Eval", mode = { "n", "v" } },
-      { "<leader>dR",  function() require("dap").repl.open() end,        desc = "REPL" },
+      { "<leader>dr", function() require("dap").restart() end,          desc = "Restart" },
+      { "<leader>du", function() require("dapui").toggle() end,         desc = "Toggle UI" },
+      { "<leader>ds", function() require("dapui").float_element("stacks", { enter = true }) end, desc = "Call Stack" },
+      { "<leader>de", evaluate, desc = "Eval", mode = { "n", "v" } },
+      { "<leader>dR", function() require("dap").repl.open() end,        desc = "REPL" },
     },
     config = function()
-      local dap, dapui = require("dap"), require("dapui")
+      local dap, dapui, pick_process = require("dap"), require("dapui"), require("dap.utils").pick_process
       dapui.setup()
 
       dap.listeners.after.event_initialized["dapui_config"] = function() dapui.open() end
       dap.listeners.before.event_terminated["dapui_config"] = function() dapui.close() end
       dap.listeners.before.event_exited["dapui_config"] = function() dapui.close() end
 
+      -- C / C++ / Rust (codelldb)
       dap.adapters.codelldb = {
         type = "server",
         port = "${port}",
         executable = { command = mason .. "/bin/codelldb", args = { "--port", "${port}" } },
       }
-      dap.configurations.c = { lldb_launch("Launch", "/"), lldb_attach }
+      local lldb_attach = { name = "Attach to process", type = "codelldb", request = "attach", pid = pick_process, cwd = "${workspaceFolder}" }
+      dap.configurations.c = { launch_program("Launch", "codelldb", "Executable: ", "/"), lldb_attach }
       dap.configurations.cpp = dap.configurations.c
       dap.configurations.rust = {
-        lldb_launch("Launch binary", "/target/debug/"),
-        lldb_launch("Launch binary (release)", "/target/release/"),
+        launch_program("Launch binary", "codelldb", "Executable: ", "/target/debug/"),
+        launch_program("Launch binary (release)", "codelldb", "Executable: ", "/target/release/"),
         lldb_attach,
       }
 
-      -- js-debug's DAP server, as installed by Mason
+      -- C# (netcoredbg directly, replacing nvim-dap-cs)
+      dap.adapters.coreclr = {
+        type = "executable",
+        command = mason .. "/bin/netcoredbg",
+        args = { "--interpreter=vscode" },
+      }
+      dap.configurations.cs = {
+        launch_program("Launch", "coreclr", "Path to dll: ", "/bin/Debug/"),
+        { name = "Attach to process", type = "coreclr", request = "attach", processId = pick_process },
+      }
+
+      -- JS / TS (js-debug)
       for _, adapter in ipairs({ "pwa-node", "pwa-chrome" }) do
         dap.adapters[adapter] = {
           type = "server",
@@ -119,7 +120,7 @@ return {
           name = "Attach",
           type = "pwa-node",
           request = "attach",
-          processId = function() return require("dap.utils").pick_process() end,
+          processId = pick_process,
           cwd = "${workspaceFolder}",
           sourceMaps = true,
         },
@@ -127,9 +128,7 @@ return {
           name = "Launch Chrome",
           type = "pwa-chrome",
           request = "launch",
-          url = function()
-            return vim.fn.input("URL: ", "http://localhost:3000")
-          end,
+          url = function() return vim.fn.input("URL: ", "http://localhost:3000") end,
           webRoot = "${workspaceFolder}",
           sourceMaps = true,
         },
@@ -137,36 +136,6 @@ return {
       for _, lang in ipairs({ "javascript", "typescript", "javascriptreact", "typescriptreact" }) do
         dap.configurations[lang] = js_config
       end
-    end,
-  },
-
-  {
-    "NicholasMata/nvim-dap-cs",
-    dependencies = { "mfussenegger/nvim-dap" },
-    ft = { "cs" },
-    config = function()
-      require("dap-cs").setup({
-        dap_configurations = {
-          {
-            type = "coreclr",
-            name = "Launch",
-            request = "launch",
-            program = function()
-              return vim.fn.input("Path to dll: ", vim.fn.getcwd() .. "/bin/Debug/", "file")
-            end,
-            cwd = "${workspaceFolder}",
-            stopAtEntry = false,
-          },
-          {
-            type = "coreclr",
-            name = "Attach to process",
-            request = "attach",
-          },
-        },
-        netcoredbg = {
-          path = mason .. "/bin/netcoredbg",
-        },
-      })
     end,
   },
 }

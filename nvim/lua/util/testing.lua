@@ -1,27 +1,25 @@
 local M = {}
 
 local excluded = {
-  node_modules = true,
-  bin = true,
-  obj = true,
-  dist = true,
-  build = true,
-  target = true,
-  coverage = true,
-  ["test-results"] = true,
-  __pycache__ = true,
-  venv = true,
-  e2e = true,
-  integration = true,
+  node_modules = true, bin = true, obj = true, dist = true, build = true,
+  target = true, coverage = true, ["test-results"] = true, __pycache__ = true,
+  venv = true, e2e = true, integration = true,
 }
+
+local function read_json(path)
+  local file = assert(io.open(path, "r"))
+  local content = file:read("*a")
+  file:close()
+  return vim.json.decode(content)
+end
 
 function M.filter_dir(name)
   return not excluded[name:lower()] and not name:match("^%.") and not name:lower():match("integrationtests$")
 end
 
 local function node_config(root, runner)
-  for _, extension in ipairs({ "ts", "js", "mts", "mjs", "cts", "cjs" }) do
-    local path = vim.fs.joinpath(root, runner .. ".config." .. extension)
+  for _, ext in ipairs({ "ts", "js", "mts", "mjs", "cts", "cjs" }) do
+    local path = vim.fs.joinpath(root, runner .. ".config." .. ext)
     if vim.uv.fs_stat(path) then return path end
   end
 end
@@ -34,11 +32,8 @@ function M.node_root(path, runner)
     if node_config(dir, runner) then return dir end
     local manifest = vim.fs.joinpath(dir, "package.json")
     if not package_root and vim.uv.fs_stat(manifest) then
-      local file = assert(io.open(manifest, "r"))
-      local content = file:read("*a")
-      file:close()
-      local package = vim.json.decode(content)
-      if (package.dependencies or {})[runner] or (package.devDependencies or {})[runner] or package[runner] then
+      local pkg = read_json(manifest)
+      if (pkg.dependencies or {})[runner] or (pkg.devDependencies or {})[runner] or pkg[runner] then
         package_root = dir
       end
     end
@@ -56,38 +51,34 @@ function M.node_adapter(runner)
     local dir = assert(root(path), "No " .. runner .. " project for " .. path)
     return node_config(dir, runner) or (runner == "vitest" and node_config(dir, "vite") or nil)
   end
-  local command_option = runner == "vitest" and "vitestCommand" or "jestCommand"
-  local options = runner == "vitest" and { cwd = root, vitestConfigFile = config }
-    or { cwd = root, jestConfigFile = config }
-  options[command_option] = runner
-  local adapter = require("neotest-" .. runner)(options)
+  local cmd_opt = runner == "vitest" and "vitestCommand" or "jestCommand"
+  local opts = runner == "vitest" and { cwd = root, vitestConfigFile = config } or { cwd = root, jestConfigFile = config }
+  opts[cmd_opt] = runner
+  local adapter = require("neotest-" .. runner)(opts)
   adapter.name = runner == "vitest" and "Vitest" or "Jest"
   adapter.root = root
   adapter.is_test_file = function(path)
     if not path then return false end
-    local extension = path:match("%.([^.]+)$")
-    if not vim.tbl_contains({ "js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts" }, extension) then return false end
+    local ext = path:match("%.([^.]+)$")
+    if not vim.tbl_contains({ "js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts" }, ext) then return false end
     if not (path:match("[./]__tests__/") or path:match("%.test%.[^.]+$") or path:match("%.spec%.[^.]+$")) then
       return false
     end
     local project = root(path)
     if not project then return false end
-    for component in vim.gsplit(vim.fs.relpath(project, path), "/", { plain = true, trimempty = true }) do
-      if not M.filter_dir(component) then return false end
+    for part in vim.gsplit(vim.fs.relpath(project, path), "/", { plain = true, trimempty = true }) do
+      if not M.filter_dir(part) then return false end
     end
     return true
   end
   local build_spec = adapter.build_spec
   adapter.build_spec = function(args)
-    if args[command_option] then return build_spec(args) end
+    if args[cmd_opt] then return build_spec(args) end
     local dir = assert(root(args.tree:data().path), "No " .. runner .. " project for this test")
     local binary
     while dir do
       local path = vim.fs.joinpath(dir, "node_modules", ".bin", runner)
-      if vim.fn.executable(path) == 1 then
-        binary = path
-        break
-      end
+      if vim.fn.executable(path) == 1 then binary = path; break end
       if vim.uv.fs_stat(vim.fs.joinpath(dir, ".git")) then break end
       local parent = vim.fs.dirname(dir)
       if parent == dir then break end
@@ -97,7 +88,6 @@ function M.node_adapter(runner)
     assert(binary ~= "", "Install " .. runner .. " dependencies in this project before running tests")
     local spec = build_spec(args)
     if spec then
-      -- Keep paths with spaces as one argv entry and never fall back to npx downloads.
       spec.command[1] = binary
       if type(spec.strategy) == "table" and spec.strategy.runtimeExecutable then
         spec.strategy.runtimeExecutable = binary
@@ -113,26 +103,17 @@ local summary_configured = false
 
 function M.configure_summary()
   if summary_configured then return end
-  local module = "neotest.consumers.summary.summary"
-  local create = require(module)
-  package.loaded[module] = function(client)
+  local mod = "neotest.consumers.summary.summary"
+  local create = require(mod)
+  package.loaded[mod] = function(client)
     local summary = create(client)
     local header = summary._write_header
     summary._write_header = function(self, canvas, adapter, tree)
       local first = canvas:length()
       header(self, canvas, adapter, tree)
-      -- Native project headers have no run action, unlike their child rows.
       for row = first, canvas:length() - 1 do
-        canvas:add_mapping(
-          "run",
-          function() require("neotest").run.run({ tree:data().path, adapter = adapter }) end,
-          { line = row }
-        )
-        canvas:add_mapping(
-          "stop",
-          function() require("neotest").run.stop({ tree:data().path, adapter = adapter }) end,
-          { line = row }
-        )
+        canvas:add_mapping("run", function() require("neotest").run.run({ tree:data().path, adapter = adapter }) end, { line = row })
+        canvas:add_mapping("stop", function() require("neotest").run.stop({ tree:data().path, adapter = adapter }) end, { line = row })
       end
     end
     return summary
@@ -147,15 +128,12 @@ function M.configure_dotnet_parser()
   local build = adapter._build_position
   adapter._build_position = function(path, source, captured)
     local position = build(path, source, captured)
-    local namespace = captured["namespace.definition"]
-    if namespace and namespace:type() == "file_scoped_namespace_declaration" then
-      -- Recent parsers give the namespace only its declaration's range, not the following classes.
-      local root = namespace
-      while root:parent() do
-        root = root:parent()
-      end
-      local _, _, row, column = root:range()
-      position.range[3], position.range[4] = row, column
+    local ns = captured["namespace.definition"]
+    if ns and ns:type() == "file_scoped_namespace_declaration" then
+      local root = ns
+      while root:parent() do root = root:parent() end
+      local _, _, row, col = root:range()
+      position.range[3], position.range[4] = row, col
     end
     return position
   end
@@ -183,9 +161,8 @@ function M.dotnet_adapter()
     for _, position in args.tree:iter() do
       if position.type == "test" then
         local root = assert(adapter.root(position.path), "No C# project for " .. position.path)
-        local group = groups[root] or {}
-        groups[root] = group
-        group[utils.build_test_fqn(position.running_id or position.id)] = true
+        groups[root] = groups[root] or {}
+        groups[root][utils.build_test_fqn(position.running_id or position.id)] = true
       end
     end
     local specs = {}
@@ -196,43 +173,23 @@ function M.dotnet_adapter()
       end
       assert(#projects == 1, "Expected one C# project in " .. root)
       local global = vim.fs.find("global.json", { path = root, upward = true })[1]
-      local platform = false
-      if global then
-        local file = assert(io.open(global, "r"))
-        local content = file:read("*a")
-        file:close()
-        local config = vim.json.decode(content)
-        platform = config.test and config.test.runner == "Microsoft.Testing.Platform"
-      end
+      local platform = global and ((read_json(global).test or {}).runner == "Microsoft.Testing.Platform")
       local results = vim.fn.tempname() .. ".trx"
       local filters = {}
-      for name in pairs(tests) do
-        filters[#filters + 1] = "FullyQualifiedName=" .. name
-      end
+      for name in pairs(tests) do filters[#filters + 1] = "FullyQualifiedName=" .. name end
       table.sort(filters)
-      local command = { "dotnet", "test" }
-      if platform then
-        vim.list_extend(command, {
-          "--project",
-          projects[1],
-          "--report-trx",
-          "--report-trx-filename",
-          vim.fs.basename(results),
-          "--results-directory",
-          vim.fs.dirname(results),
-          "--minimum-expected-tests",
-          "1",
-          "--no-ansi",
-        })
-      else
-        vim.list_extend(command, {
-          projects[1],
-          "--logger",
-          "trx;LogFileName=" .. vim.fs.basename(results),
-          "--results-directory",
-          vim.fs.dirname(results),
-        })
-      end
+      local command = platform
+        and {
+          "dotnet", "test", "--project", projects[1], "--report-trx",
+          "--report-trx-filename", vim.fs.basename(results),
+          "--results-directory", vim.fs.dirname(results),
+          "--minimum-expected-tests", "1", "--no-ansi",
+        }
+        or {
+          "dotnet", "test", projects[1],
+          "--logger", "trx;LogFileName=" .. vim.fs.basename(results),
+          "--results-directory", vim.fs.dirname(results),
+        }
       vim.list_extend(command, { "--filter", table.concat(filters, "|") })
       vim.list_extend(command, args.extra_args or {})
       specs[#specs + 1] = {
@@ -297,33 +254,21 @@ function M.toggle_view()
   M.open_view()
 end
 
-local function adapter_for_path(path)
+local function run_target(target)
+  local buf_path = vim.api.nvim_buf_get_name(0)
   local state = require("neotest").state
-  for _, adapter in ipairs(state.adapter_ids()) do
-    local positions = state.positions(adapter)
-    if positions and positions:get_key(path) then return adapter end
+  local adapter
+  for _, id in ipairs(state.adapter_ids()) do
+    local positions = state.positions(id)
+    if positions and positions:get_key(buf_path) then adapter = id; break end
   end
+  M.open_view()
+  require("neotest").run.run(target and { target, adapter = adapter } or { adapter = adapter })
 end
 
-function M.run_file()
-  local path = vim.api.nvim_buf_get_name(0)
-  local adapter = adapter_for_path(path)
-  M.open_view()
-  require("neotest").run.run({ path, adapter = adapter })
-end
-
-function M.run_nearest()
-  local adapter = adapter_for_path(vim.api.nvim_buf_get_name(0))
-  M.open_view()
-  require("neotest").run.run({ adapter = adapter })
-end
-
-function M.run_directory()
-  local path = vim.fn.expand("%:p:h")
-  local adapter = adapter_for_path(vim.api.nvim_buf_get_name(0))
-  M.open_view()
-  require("neotest").run.run({ path, adapter = adapter })
-end
+function M.run_file() run_target(vim.api.nvim_buf_get_name(0)) end
+function M.run_nearest() run_target() end
+function M.run_directory() run_target(vim.fn.expand("%:p:h")) end
 
 function M.statusline()
   local neotest = package.loaded.neotest
@@ -332,9 +277,7 @@ function M.statusline()
   for _, adapter in ipairs(neotest.state.adapter_ids()) do
     local state = neotest.state.status_counts(adapter)
     if state then
-      for status in pairs(counts) do
-        counts[status] = counts[status] + state[status]
-      end
+      for status in pairs(counts) do counts[status] = counts[status] + state[status] end
     end
   end
   local parts = {}
@@ -373,25 +316,24 @@ function M.rust_adapter()
   return vim.tbl_extend("force", adapter, {
     filter_dir = M.filter_dir,
     discover_positions = function(path)
-      require("nio").scheduler()
+      local nio = require("nio")
+      nio.scheduler()
       local server = ra.get_client_for_file(path, "experimental/runnables")
       local starting = not server or not server.initialized or ready[server.id] == false
       if not server then
-        for _, candidate in ipairs(ra.get_active_rustaceanvim_clients()) do
-          ready[candidate.id] = false
-        end
+        for _, candidate in ipairs(ra.get_active_rustaceanvim_clients()) do ready[candidate.id] = false end
         local buf = vim.fn.bufadd(path)
         vim.fn.bufload(buf)
         vim.bo[buf].filetype = "rust"
         require("rustaceanvim.lsp").start(buf)
       end
-      local deadline = vim.uv.hrtime() + 30 * 1000000000
+      local deadline = vim.uv.hrtime() + 30 * 1e9
       repeat
-        require("nio").scheduler()
+        nio.scheduler()
         server = ra.get_client_for_file(path, "experimental/runnables")
         if server and server.initialized and (not starting or ready[server.id]) then break end
         assert(vim.uv.hrtime() < deadline, "Rust test discovery timed out waiting for rust-analyzer: " .. path)
-        require("nio").sleep(100)
+        nio.sleep(100)
       until false
       return discover(path)
     end,
