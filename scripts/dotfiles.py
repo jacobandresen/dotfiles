@@ -384,6 +384,7 @@ def install_ollama(_):
     sysctl = ROOT / "ollama/ollama.sysctl"
     run("sudo", "cp", str(sysctl), "/etc/sysctl.d/60-ollama.conf")
     run("sudo", "sysctl", "-p", "/etc/sysctl.d/60-ollama.conf")
+    run("sudo", "install", "-D", "-m", "644", str(ROOT / "ollama/ollama.env"), "/etc/ollama/dotfiles.env")
     run("sudo", "mkdir", "-p", "/etc/systemd/system/ollama.service.d")
     run("sudo", "cp", str(override), "/etc/systemd/system/ollama.service.d/override.conf")
     run("sudo", "tee", "/etc/systemd/system/ollama-warm-model.service", input=service.encode(), stdout=subprocess.DEVNULL)
@@ -418,7 +419,7 @@ def show_profile(_):
     if platform.system() == "Darwin":
         print(f"Ollama config: ollama/ollama.env\nDocker config: docker/desktop/{profile}.json")
     else:
-        print(f"Ollama config: ollama/ollama.service.d/override.conf\nDocker config: docker/docker.service.d/override-{profile}.conf")
+        print(f"Ollama config: ollama/ollama.env (+ ollama.service.d/override.conf)\nDocker config: docker/docker.service.d/override-{profile}.conf")
 
 
 def doctor(_):

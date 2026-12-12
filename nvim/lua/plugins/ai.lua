@@ -72,9 +72,8 @@ return {
 		dependencies = { "folke/snacks.nvim" },
 		opts = {
 			max_agents = 3,
-			startup_agent = false, -- no pi at startup; F6 / Space a p shows it
 			state_dir = vim.fn.stdpath("state") .. "/pi-issues", -- keeps workspaces started before the rename
-			pi = { args = { "--theme", config .. "/themes/pi-retrobox.json", "--use-theme", "retrobox" } },
+			pi = { args = { "--theme", config .. "/themes/pi-solarized-light.json", "--use-theme", "solarized-light" } },
 		},
 	},
 }

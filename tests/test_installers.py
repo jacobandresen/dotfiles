@@ -184,6 +184,8 @@ class InstallerTests(unittest.TestCase):
         self.assertIn(str(REPO).encode() + b"/scripts/dotfiles.py", service)
         self.assertTrue(any(call.args == ("sudo", "systemctl", "restart", "ollama")
                             for call in command.call_args_list))
+        self.assertIn(("sudo", "install", "-D", "-m", "644", str(REPO / "ollama/ollama.env"), "/etc/ollama/dotfiles.env"),
+                      [call.args for call in command.call_args_list])
 
     def test_existing_font_skips_installation(self):
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/fc-list"), \

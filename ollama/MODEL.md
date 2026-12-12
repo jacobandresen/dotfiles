@@ -36,7 +36,7 @@ running pi request (one slot). Tuning lives in `nvim/lua/plugins/ai.lua`:
 
 ## Context length
 
-The server window is `OLLAMA_CONTEXT_LENGTH` (32768, `ollama/ollama.env` and
-the systemd override). `~/.zshrc` exports the same value to shell clients, so
+The server window is `OLLAMA_CONTEXT_LENGTH` (32768, `ollama/ollama.env`,
+also loaded by the systemd service). `~/.zshrc` exports the same value to shell clients, so
 pi's compaction and other Ollama clients size their prompts to the real window
 instead of a default 8192.
