@@ -11,11 +11,11 @@ are documented in [README.md](README.md).
 - **ripgrep** (`rg`) & **fd** — Snacks picker, grep, and explorer
 - **jq** — JSON formatting (`conform.nvim`) and JSON text transforms (`<leader>ct`;
   URL, HTML, and Base64 transforms run in-process in Lua)
-- **Hack Nerd Font Mono** & a **truecolor terminal** (`COLORTERM=truecolor`)
+- **JetBrainsMono Nerd Font Mono** & a **truecolor terminal** (`COLORTERM=truecolor`)
 - **lazydocker** — `<leader>gd` (`make deps`)
 - **git-pi** & **pi-agent** — coding agent and worktree helper (`make install`);
   **Node.js/npm** installs `taskbay.nvim`'s pinned `pi-subagents` driver via `build.lua`
-- **Ollama** with `qwen2.5-coder:1.5b-base` — local FIM model (`make use-model`)
+- **Ollama** with `mellum` — the local model for pi and inline completion (`make use-model`)
 - **gh** *(optional)* — only used when `taskbay.nvim`'s GitHub integration is enabled
 
 ## Language Toolchains & Clients (not managed by Mason)

@@ -20,6 +20,11 @@ alias gwt='git-pi list'
 
 # On macOS, `make install-ollama` writes ~/.ollama/dotfiles.env from ollama/ollama.env.
 [ -r "$HOME/.ollama/dotfiles.env" ] && source "$HOME/.ollama/dotfiles.env"
+# Ollama clients (pi, mu) fit prompts to the server's context window: export it
+# from ollama/ollama.env on every platform.
+_ollama_env="${${(%):-%x}:A:h}/ollama/ollama.env"
+[ -r "$_ollama_env" ] && export $(grep '^OLLAMA_CONTEXT_LENGTH=' "$_ollama_env")
+unset _ollama_env
 
 # Aliases
 alias vim="nvim"

@@ -3,7 +3,7 @@ return {
   {
     "LazyVim/LazyVim",
     opts = {
-      colorscheme = "retrobox",
+      colorscheme = "solarized",
       news = { lazyvim = false, neovim = false }, -- no changelog popups
     },
   },
@@ -11,7 +11,25 @@ return {
   { "folke/noice.nvim", enabled = false }, -- native cmdline/messages
   { "MunifTanjim/nui.nvim", enabled = false }, -- only pulled in by noice
   { "folke/todo-comments.nvim", enabled = false },
-  { "folke/tokyonight.nvim", enabled = false }, -- retrobox is built in
+  { "folke/tokyonight.nvim", enabled = false },
+  {
+    -- Solarized Light shared with kitty and mc. Body text uses base01 and
+    -- comments base00 (stock: base00 / base1) for readable contrast.
+    "maxmx03/solarized.nvim",
+    lazy = false,
+    priority = 1000,
+    opts = {
+      styles = { comments = { italic = false } },
+      on_highlights = function()
+        return {
+          Normal = { fg = "#586e75", bg = "#fdf6e3" },
+          Comment = { fg = "#657b83" },
+          ["@comment"] = { link = "Comment" },
+          LineNr = { fg = "#93a1a1" },
+        }
+      end,
+    },
+  },
   { "catppuccin/nvim", enabled = false },
 
   {

@@ -21,7 +21,7 @@ import urllib.request
 
 import pi_config
 import hashes
-from host_tools import HOME, ROOT, api_json, api_ready, coding_base_model, coding_model, fim_base_model, has_model, ollama_api, ram_profile, run
+from host_tools import HOME, ROOT, api_json, api_ready, coding_base_model, coding_model, has_model, ollama_api, ram_profile, run
 
 DOCKER_APP = Path("/Applications/Docker.app")
 OLLAMA_APP = Path("/Applications/Ollama.app")
@@ -37,8 +37,6 @@ COMPOSE_VERSION = "v5.6.0"
 COMPOSE_SHA256 = hashes.DEPENDENCY_HASHES["compose"]
 FONT_VERSION = "v3.5.1"
 FONT_SHA256 = hashes.DEPENDENCY_HASHES["font"]
-MONACO_COMMIT = "80bde404d1a3114901e503487f1682279d3cfc13"
-MONACO_SHA256 = hashes.DEPENDENCY_HASHES["monaco"]
 BREW_COMMIT = "35da6871c4be7d7fdab2fd505fb7fa667926a2a5"
 BREW_SHA256 = hashes.DEPENDENCY_HASHES["homebrew"]
 ZSH_COMMIT = "60c9a7a839b790cd905d0fd4419435124fd1bdc0"
@@ -357,44 +355,20 @@ def install_compose(_):
 
 def install_fonts(_):
     installed = run("fc-list", check=False, capture_output=True, text=True).stdout.casefold() if shutil.which("fc-list") else ""
-    has_hack = "hack nerd font mono" in installed
-    if platform.system() == "Darwin":
-        if has_hack:
-            print("  ✓ Hack Nerd Font Mono and system Monaco already installed")
-        else:
-            run("brew", "install", "--cask", "font-hack-nerd-font")
-        return
-    fonts_root = HOME / ".local/share/fonts"
-    changed = False
-    if has_hack:
-        print("  ✓ Hack Nerd Font Mono already installed")
+    if "jetbrainsmono nerd font mono" in installed:
+        print("  ✓ JetBrainsMono Nerd Font Mono already installed")
+    elif platform.system() == "Darwin":
+        run("brew", "install", "--cask", "font-jetbrains-mono-nerd-font")
     else:
-        destination = fonts_root / "HackNerdFont"
+        fonts_root = HOME / ".local/share/fonts"
+        destination = fonts_root / "JetBrainsMonoNerdFont"
         with tempfile.TemporaryDirectory() as work:
-            archive = Path(work) / "Hack.tar.xz"
-            release_asset("ryanoasis/nerd-fonts", FONT_VERSION, "Hack.tar.xz", archive, FONT_SHA256)
+            archive = Path(work) / "JetBrainsMono.tar.xz"
+            release_asset("ryanoasis/nerd-fonts", FONT_VERSION, "JetBrainsMono.tar.xz", archive, FONT_SHA256)
             destination.mkdir(parents=True, exist_ok=True)
             run("tar", "-xJf", str(archive), "-C", str(destination))
-        print(f"  ✓ Hack Nerd Font -> {destination}")
-        changed = True
-    monaco_dir = fonts_root / "Monaco"
-    if "monaco" in installed and all((monaco_dir / name).is_file() for name in MONACO_SHA256):
-        print("  ✓ Monaco already installed")
-    else:
-        with tempfile.TemporaryDirectory() as work:
-            monaco_dir.mkdir(parents=True, exist_ok=True)
-            for name, sha256 in MONACO_SHA256.items():
-                staged = Path(work) / name
-                download_verified(
-                    f"https://raw.githubusercontent.com/thep0y/monaco-nerd-font/{MONACO_COMMIT}/original/{name}",
-                    staged,
-                    sha256,
-                )
-                shutil.copy2(staged, monaco_dir / name)
-        print(f"  ✓ Monaco -> {monaco_dir}")
-        changed = True
-    if changed:
         run("fc-cache", "-f", str(fonts_root), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"  ✓ JetBrainsMono Nerd Font -> {destination}")
 
 
 def install_ollama(_):
@@ -482,13 +456,16 @@ def start_ollama():
 
 
 MODELFILE = ROOT / "ollama/Mellum.Modelfile"
-# Present only in the template from MODELFILE, which honours think: false.
+# Present only in the template from MODELFILE, which honours think: false and
+# answers a request with a suffix as fill-in-the-middle (Neovim completion).
 THINK_OFF_MARKER = "(not $.Think)"
+FIM_MARKER = "<fim_middle>"
 
 
 def model_current(model):
     try:
-        return THINK_OFF_MARKER in api_json("/api/show", {"model": model}).get("template", "")
+        template = api_json("/api/show", {"model": model}).get("template", "")
+        return THINK_OFF_MARKER in template and FIM_MARKER in template
     except OSError:
         return False
 
@@ -541,25 +518,6 @@ def use_model(args):
     if response.get("error"):
         fail(response["error"])
     print(f"  {model} loaded")
-    # Neovim inline autocomplete uses the small qwen2.5-coder FIM model; its
-    # own template passes FIM tokens through, and the warm request keeps it
-    # resident next to mellum (OLLAMA_MAX_LOADED_MODELS=2).
-    fim = fim_base_model()
-    if not has_model(fim):
-        print(f"  pulling {fim} for Neovim inline autocomplete...")
-        run("ollama", "pull", fim)
-    print(f"  warming {fim} (keep-alive {keepalive})...")
-    warm = api_json("/api/generate", {
-        "model": fim,
-        "prompt": "<|fim_prefix|><|fim_suffix|><|fim_middle|>",
-        "raw": True,
-        "stream": False,
-        "keep_alive": keepalive,
-        "options": {"num_predict": 1},
-    }, timeout=900)
-    if warm.get("error"):
-        fail(warm["error"])
-    print(f"  {fim} loaded")
     pi_config.main([])
 
 

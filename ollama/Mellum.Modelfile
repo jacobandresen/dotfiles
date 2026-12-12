@@ -1,9 +1,12 @@
 # Mellum 2.1 for pi: the upstream chat template, except that a request with thinking
 # disabled (think: false / reasoning_effort: none) starts after an empty think block
 # instead of an open <think>, so no reasoning leaks into the answer.
+# A request with a suffix (Neovim inline completion through /v1/completions) is
+# fill-in-the-middle with Mellum's own tokens, suffix first, and no chat wrapping.
 # make use-model builds the local "mellum" model from this file.
 FROM hf.co/JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF:Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf
-TEMPLATE """{{- $lastUserIdx := -1 -}}
+TEMPLATE """{{- if .Suffix }}<fim_suffix>{{ .Suffix }}<fim_prefix>{{ .Prompt }}<fim_middle>
+{{- else }}{{- $lastUserIdx := -1 -}}
 {{- range $idx, $msg := .Messages -}}
 {{- if eq $msg.Role "user" }}{{ $lastUserIdx = $idx }}{{ end -}}
 {{- end }}
@@ -58,6 +61,7 @@ For each function call, return a json object with function name and arguments wi
 
 {{ else }}<think>
 {{ end }}
+{{- end }}
 {{- end }}
 {{- end }}"""
 PARAMETER repeat_penalty 1

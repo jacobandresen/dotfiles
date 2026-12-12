@@ -30,7 +30,7 @@ endif
 deps-macos:
 	@$(CLI) install-homebrew
 	brew install git neovim lazydocker lazygit luarocks imagemagick tectonic ripgrep fd jq make pkgconf node python zsh midnight-commander coreutils
-	brew install --cask ollama kitty font-hack-nerd-font
+	brew install --cask ollama kitty font-jetbrains-mono-nerd-font
 	npm install --global tree-sitter-cli @mermaid-js/mermaid-cli
 	@$(MAKE) deps-common
 	@echo "Docker Desktop is optional: make deps-docker-macos"
@@ -71,7 +71,7 @@ install-zsh:
 install-mc:
 	@$(CLI) install-link backup "$(CURDIR)/mc/ini" "$(HOME)/.config/mc/ini"
 	@mkdir -p $(HOME)/.local/share/mc/skins
-	@for skin in retrobox turbopascal; do \
+	@for skin in solarized-light; do \
 		ln -sfn $(CURDIR)/mc/skins/$$skin.ini $(HOME)/.local/share/mc/skins/$$skin.ini; \
 		echo "  ✓ ~/.local/share/mc/skins/$$skin.ini -> $(CURDIR)/mc/skins/$$skin.ini"; \
 	done

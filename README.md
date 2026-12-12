@@ -1,6 +1,6 @@
 # Dotfiles
 
-Retro terminal setup for Neovim, Midnight Commander, kitty and zsh, plus the
+Solarized Light terminal setup for Neovim, Midnight Commander, kitty and zsh, plus the
 [pi](https://pi.dev) coding agent running JetBrains Mellum 2.1 on local Ollama
 (Qwen and selected GitHub Copilot models as alternatives).
 
@@ -17,18 +17,18 @@ make doctor    # check the installed tools, changing nothing
 - `make deps-docker-macos` adds the optional Docker Desktop on macOS.
 - Debian and Ubuntu get a SHA-256-verified Neovim release when theirs is older than 0.12.
 
-Neovim needs 0.12+ and Hack Nerd Font Mono (`make install-fonts`). Plugins install
+Neovim needs 0.12+ and JetBrainsMono Nerd Font Mono (`make install-fonts`). Plugins install
 on first launch; other tools are listed in [nvim/DEPENDENCIES.md](nvim/DEPENDENCIES.md).
 
 ## Included
 
-- **Neovim**: LazyVim with the dark Retrobox theme, LSP, inline FIM completions from
+- **Neovim**: LazyVim with Solarized Light, LSP, inline FIM completions from
   Ollama, debugging, database tools, and a matching pi terminal.
 - **[taskbay.nvim](https://github.com/jacobandresen/taskbay.nvim)**: several pi agents
   at once, each in its own worktree; `Space a w` is the hub
   ([nvim/README.md](nvim/README.md#tasks-taskbay)).
-- **Midnight Commander**: matching Retrobox and Turbo Pascal skins; F4 opens Neovim.
-- **kitty and zsh**: Hack Nerd Font Mono, Catppuccin Latte colours, a 120×40 layout,
+- **Midnight Commander**: a matching Solarized Light skin; F4 opens Neovim.
+- **kitty and zsh**: JetBrainsMono Nerd Font Mono, Solarized Light, a 120×40 layout,
   a DOS-style prompt and a cat-eared `λ ~/` launcher icon.
 - **pi**: Ollama `mellum` by default; Qwen 3.5 9B and the GitHub Copilot models
   GPT-6.1 Sol and Claude Opus 5.5 as alternatives.

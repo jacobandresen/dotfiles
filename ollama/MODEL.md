@@ -23,11 +23,20 @@ or occupying a task slot.
 
 ## Neovim inline autocomplete
 
-Neovim (minuet-ai.nvim, ghost text via `<A-a>` to accept) uses a separate small
-FIM model: `qwen2.5-coder:1.5b-base`, served by the same Ollama instance. Its
-built-in template passes the fill-in-the-middle tokens through, so completions
-stay code-only. `make use-model` pulls it and keeps both models resident
-(`OLLAMA_MAX_LOADED_MODELS=2`); without that, Mellum and qwen evict each other
-and every suggestion pays a full model load. Tuning lives in
-`nvim/lua/plugins/ai.lua`: 100 ms debounce, 250 ms throttle, 48-token cap,
-streaming, and a 2048-character context window around the cursor.
+Neovim (minuet-ai.nvim, ghost text via `<A-a>` to accept) uses `mellum` too, so
+one model stays resident (`OLLAMA_MAX_LOADED_MODELS=1`) and pi and completion
+never evict each other. minuet sends the code before the cursor as the prompt
+and the code after it as the suffix to `/v1/completions`; the Modelfile
+template answers a request with a suffix as fill-in-the-middle with Mellum's
+own tokens (`<fim_suffix>`, `<fim_prefix>`, `<fim_middle>`) and skips the
+chat wrapping, so completions stay code-only. Completions queue behind a
+running pi request (one slot). Tuning lives in `nvim/lua/plugins/ai.lua`:
+100 ms debounce, 250 ms throttle, 48-token cap, 5 s timeout, streaming, and a
+2048-character context window around the cursor.
+
+## Context length
+
+The server window is `OLLAMA_CONTEXT_LENGTH` (32768, `ollama/ollama.env` and
+the systemd override). `~/.zshrc` exports the same value to shell clients, so
+pi's compaction and other Ollama clients size their prompts to the real window
+instead of a default 8192.
