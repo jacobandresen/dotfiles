@@ -1,0 +1,34 @@
+# Ministral 3 3B (Mistral AI, Apache 2.0) for 8 GB hosts: the upstream
+# chat/tool template, plus a fill-in-the-middle branch when a request carries a
+# prompt or suffix (Neovim inline completion through /v1/completions).
+# make use-model builds the local "ministral" model from this file on 8 GB hosts.
+FROM ministral-3:3b
+TEMPLATE """{{- if or .Suffix .Prompt }}[SYSTEM_PROMPT]You are a code completion engine. Return ONLY the exact code to insert at <CURSOR> between the prefix and suffix. Never repeat the prefix or suffix. Never output markdown fences or explanations.[/SYSTEM_PROMPT][INST]{{ .Prompt }}<CURSOR>{{ .Suffix }}[/INST]
+{{- else }}{{- $lastUserIndex := -1 }}
+{{- $hasSystemPrompt := false }}
+{{- range $index, $_ := .Messages }}
+{{- if eq .Role "user" }}{{ $lastUserIndex = $index }}{{ end }}
+{{- if eq .Role "system" }}{{ $hasSystemPrompt = true }}{{ end }}
+{{- end }}
+{{- if not $hasSystemPrompt }}[SYSTEM_PROMPT]You are Ministral-3-3B-Instruct-2512, a Large Language Model (LLM) created by Mistral AI, a French startup headquartered in Paris.[/SYSTEM_PROMPT]
+{{- end }}
+{{- range $index, $_ := .Messages }}
+{{- if eq .Role "system" }}[SYSTEM_PROMPT]{{ .Content }}[/SYSTEM_PROMPT]
+{{- else if eq .Role "user" }}
+{{- if and (eq $lastUserIndex $index) $.Tools }}[AVAILABLE_TOOLS]{{ $.Tools }}[/AVAILABLE_TOOLS]
+{{- end }}[INST]{{ .Content }}[/INST]
+{{- else if eq .Role "assistant" }}
+{{- if .Content }}{{ .Content }}
+{{- if and (not .ToolCalls) (not (eq (len (slice $.Messages $index)) 1)) }}</s>
+{{- end }}
+{{- end }}
+{{- if .ToolCalls }}[TOOL_CALLS]
+{{- range .ToolCalls }}{{ .Function.Name }}[ARGS]{{ .Function.Arguments }}
+{{- end }}</s>
+{{- end }}
+{{- else if eq .Role "tool" }}[TOOL_RESULTS]{{ .Content }}[/TOOL_RESULTS]
+{{- end }}
+{{- end }}
+{{- end }}"""
+PARSER ministral
+PARAMETER temperature 0.15

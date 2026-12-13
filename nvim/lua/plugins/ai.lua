@@ -1,9 +1,31 @@
 -- This config's directory (nvim/): the pi theme lives in it.
 local config = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h:h:h")
 
+local function ollama_model()
+	local dir = vim.env.PI_CODING_AGENT_DIR or (vim.env.HOME .. "/.pi/agent")
+	local ok, lines = pcall(vim.fn.readfile, dir .. "/settings.json")
+	if ok then
+		local decoded_ok, settings = pcall(vim.json.decode, table.concat(lines, "\n"))
+		if decoded_ok and type(settings) == "table" and settings.defaultProvider == "ollama" and settings.defaultModel then
+			return settings.defaultModel
+		end
+	end
+	return "mellum"
+end
+
+local function ollama_endpoint()
+	local host = vim.env.OLLAMA_HOST or "http://127.0.0.1:11434"
+	if not host:match("^https?://") then
+		host = "http://" .. host
+	end
+	return host:gsub("/+$", "") .. "/v1/completions"
+end
+
+local low_ram = (vim.uv.get_total_memory() or 0) < 12 * 1024 ^ 3
+
 return {
-	-- Inline AI ghost text (fill-in-the-middle) from the local Ollama `mellum`,
-	-- the same model pi uses, so one model stays resident (`make use-model`).
+	-- Inline AI ghost text (fill-in-the-middle) from the active local Ollama
+	-- model configured for pi (`make use-model`), so one model stays resident.
 	-- Snappiness comes from: model kept hot, streaming, short context,
 	-- low max tokens, tight debounce/throttle. <A-j>/<A-k> are LazyVim's — untouched.
 	{
@@ -17,20 +39,20 @@ return {
 			context_ratio = 0.75,
 			throttle = 250,
 			debounce = 100,
-			request_timeout = 5, -- mellum is larger than a dedicated FIM model
+			request_timeout = 5,
 			add_single_line_entry = true,
 			provider_options = {
 				openai_fim_compatible = {
 					api_key = "TERM", -- unused by Ollama; any env var name passes minuet's check
 					name = "Ollama",
-					end_point = "http://127.0.0.1:11434/v1/completions",
-					model = "mellum",
+					end_point = ollama_endpoint(),
+					model = ollama_model(),
 					optional = {
 						max_tokens = 48, -- a few lines; streams in, so latency stays low
 						top_p = 0.9,
 					},
 					-- minuet sends the text before the cursor as the prompt and the text after
-					-- it as the suffix; the mellum template turns that into its FIM tokens.
+					-- it as the suffix; the active model's Modelfile turns that into FIM.
 				},
 			},
 			virtualtext = {
@@ -71,7 +93,7 @@ return {
 		lazy = false,
 		dependencies = { "folke/snacks.nvim" },
 		opts = {
-			max_agents = 3,
+			max_agents = low_ram and 1 or 3,
 			state_dir = vim.fn.stdpath("state") .. "/pi-issues", -- keeps workspaces started before the rename
 			pi = { args = { "--theme", config .. "/themes/pi-solarized-light.json", "--use-theme", "solarized-light" } },
 		},

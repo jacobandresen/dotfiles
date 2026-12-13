@@ -1,6 +1,16 @@
+local low_ram = (vim.uv.get_total_memory() or 0) < 12 * 1024 ^ 3
+
 local function roslyn_needs_mason()
   local mason_bin = vim.fn.stdpath("data") .. "/mason/bin/roslyn-language-server"
   return vim.fn.executable("roslyn-language-server") ~= 1 and vim.fn.executable(mason_bin) ~= 1
+end
+
+local clangd_cmd = {
+  "clangd", "--offset-encoding=utf-16", "--header-insertion=iwyu",
+  "--background-index", "--clang-tidy", "--completion-style=detailed",
+}
+if low_ram then
+  table.insert(clangd_cmd, "-j=2")
 end
 
 return {
@@ -37,8 +47,7 @@ return {
         eslint = {},
         biome = {},
         clangd = {
-          cmd = { "clangd", "--offset-encoding=utf-16", "--header-insertion=iwyu",
-            "--background-index", "--clang-tidy", "--completion-style=detailed" },
+          cmd = clangd_cmd,
         },
         helm_ls = {
           settings = {

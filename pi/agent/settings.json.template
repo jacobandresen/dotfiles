@@ -1,12 +1,13 @@
 {
   "defaultProvider": "ollama",
-  "defaultModel": "mellum",
+  "defaultModel": "auto",
   "defaultThinkingLevel": "low",
   "modelThinkingLevels": {
     "ollama/mellum": "off"
   },
   "enabledModels": [
     "ollama/mellum",
+    "ollama/ministral",
     "ollama/qwen3.5:9b"
   ],
   "quietStartup": true

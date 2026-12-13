@@ -1,17 +1,4 @@
 return {
-  -- tmux/nvim split navigation. Mapped via `keys` so LazyVim's own
-  -- <C-h/j/k/l> window maps step aside (they'd otherwise override these).
-  {
-    "alexghergh/nvim-tmux-navigation",
-    opts = { disable_when_zoomed = true },
-    keys = {
-      { "<C-h>", "<cmd>NvimTmuxNavigateLeft<cr>", desc = "Go to Left Window/Pane" },
-      { "<C-j>", "<cmd>NvimTmuxNavigateDown<cr>", desc = "Go to Lower Window/Pane" },
-      { "<C-k>", "<cmd>NvimTmuxNavigateUp<cr>", desc = "Go to Upper Window/Pane" },
-      { "<C-l>", "<cmd>NvimTmuxNavigateRight<cr>", desc = "Go to Right Window/Pane" },
-    },
-  },
-
   -- formatters; LazyVim owns conform's config and format-on-save, so only opts here
   {
     "stevearc/conform.nvim",

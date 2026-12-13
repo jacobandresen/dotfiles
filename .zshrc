@@ -1,7 +1,7 @@
 export ZSH="$HOME/.oh-my-zsh"
 ZSH_THEME="awesomepanda"
 zstyle ':omz:update' mode disabled # disable automatic updates
-plugins=(git)
+plugins=()
 if [ -r "$ZSH/oh-my-zsh.sh" ]; then
   source "$ZSH/oh-my-zsh.sh"
 else
@@ -18,12 +18,17 @@ alias gwt='git-pi list'
 # Per-host development settings
 [ -r "$HOME/.zshrc.dev" ] && source "$HOME/.zshrc.dev"
 
-# On macOS, `make install-ollama` writes ~/.ollama/dotfiles.env from ollama/ollama.env.
-[ -r "$HOME/.ollama/dotfiles.env" ] && source "$HOME/.ollama/dotfiles.env"
-# Ollama clients (pi, mu) fit prompts to the server's context window: export it
-# from ollama/ollama.env on every platform.
-_ollama_env="${${(%):-%x}:A:h}/ollama/ollama.env"
-[ -r "$_ollama_env" ] && export $(grep '^OLLAMA_CONTEXT_LENGTH=' "$_ollama_env")
+# `make install-ollama` writes the resolved Ollama env (including the host's
+# RAM-profile OLLAMA_CONTEXT_LENGTH) to ~/.ollama/dotfiles.env (macOS) or
+# /etc/ollama/dotfiles.env (Linux) so Ollama clients size prompts to the server.
+for _ollama_env in "$HOME/.ollama/dotfiles.env" /etc/ollama/dotfiles.env; do
+  if [ -r "$_ollama_env" ]; then
+    set -a
+    source "$_ollama_env"
+    set +a
+    break
+  fi
+done
 unset _ollama_env
 
 # Aliases

@@ -15,7 +15,7 @@ are documented in [README.md](README.md).
 - **lazydocker** — `<leader>gd` (`make deps`)
 - **git-pi** & **pi-agent** — coding agent and worktree helper (`make install`);
   **Node.js/npm** installs `taskbay.nvim`'s pinned `pi-subagents` driver via `build.lua`
-- **Ollama** with `mellum` — the local model for pi and inline completion (`make use-model`)
+- **Ollama** with the host's local coding model (`mellum` on ≥16 GB, `ministral` on 8 GB) for pi and inline completion (`make use-model`)
 - **gh** *(optional)* — only used when `taskbay.nvim`'s GitHub integration is enabled
 
 ## Language Toolchains & Clients (not managed by Mason)

@@ -21,7 +21,25 @@ import urllib.request
 
 import pi_config
 import hashes
-from host_tools import HOME, ROOT, api_json, api_ready, coding_base_model, coding_model, has_model, ollama_api, ram_profile, run
+from host_tools import (
+    HOME,
+    ROOT,
+    api_json,
+    api_ready,
+    coding_base_model,
+    coding_model,
+    coding_modelfile,
+    coding_template_markers,
+    docker_desktop_settings,
+    docker_systemd_override,
+    has_model,
+    ollama_api,
+    ollama_context_length,
+    ollama_env_values,
+    ram_profile,
+    render_ollama_env,
+    run,
+)
 
 DOCKER_APP = Path("/Applications/Docker.app")
 OLLAMA_APP = Path("/Applications/Ollama.app")
@@ -141,9 +159,7 @@ def install_neovim(_):
 
 def docker_macos(_):
     profile = ram_profile()
-    source = ROOT / "docker/desktop" / f"{profile}.json"
-    if not source.is_file():
-        fail(f"No macOS Docker profile at {source}")
+    desired = docker_desktop_settings(profile)
     if not DOCKER_APP.is_dir():
         print("  Docker Desktop not found — skipping (make deps-docker-macos)")
         return
@@ -153,9 +169,9 @@ def docker_macos(_):
         group.mkdir(parents=True, exist_ok=True)
         settings.write_text("{}\n")
         print(f"  created {settings} (first run)")
-    current, desired = json.loads(settings.read_text()), json.loads(source.read_text())
-    changes = {key: value for key, value in desired.items() if not key.startswith("_") and current.get(key) != value}
-    print(f"  RAM profile: {profile} (from {source})")
+    current = json.loads(settings.read_text())
+    changes = {key: value for key, value in desired.items() if current.get(key) != value}
+    print(f"  RAM profile: {profile}")
     if not changes:
         print(f"  Docker Desktop settings already match the {profile} profile")
         return
@@ -190,7 +206,7 @@ def ollama_macos(_):
     if not shutil.which("ollama") and not app.is_dir():
         print("  Ollama not found — skipping (brew install --cask ollama)")
         return
-    values = dict(line.split("=", 1) for line in source.read_text().splitlines() if line and not line.startswith("#"))
+    values = ollama_env_values(ROOT, ram_profile())
     database = HOME / "Library/Application Support/Ollama/db.sqlite"
     context = values.get("OLLAMA_CONTEXT_LENGTH")
     current_context = None
@@ -210,7 +226,7 @@ def ollama_macos(_):
         print(f"     {key}={value}")
     env_path = HOME / ".ollama/dotfiles.env"
     env_path.parent.mkdir(parents=True, exist_ok=True)
-    env_text = "".join(f"export {key}={value}\n" for key, value in values.items())
+    env_text = render_ollama_env(values)
     if not env_path.exists() or env_path.read_text() != env_text:
         env_path.write_text(env_text)
         print("  wrote ~/.ollama/dotfiles.env (sourced by ~/.zshrc)")
@@ -381,10 +397,12 @@ def install_ollama(_):
     override = ROOT / "ollama/ollama.service.d/override.conf"
     service = (ROOT / "ollama/ollama-warm-model.service").read_text()
     service = service.replace("__USER__", getpass.getuser()).replace("__REPO_DIR__", str(ROOT))
+    env_text = render_ollama_env(ollama_env_values(ROOT, ram_profile()))
     sysctl = ROOT / "ollama/ollama.sysctl"
     run("sudo", "cp", str(sysctl), "/etc/sysctl.d/60-ollama.conf")
     run("sudo", "sysctl", "-p", "/etc/sysctl.d/60-ollama.conf")
-    run("sudo", "install", "-D", "-m", "644", str(ROOT / "ollama/ollama.env"), "/etc/ollama/dotfiles.env")
+    run("sudo", "install", "-d", "-m", "755", "/etc/ollama")
+    run("sudo", "tee", "/etc/ollama/dotfiles.env", input=env_text.encode(), stdout=subprocess.DEVNULL)
     run("sudo", "mkdir", "-p", "/etc/systemd/system/ollama.service.d")
     run("sudo", "cp", str(override), "/etc/systemd/system/ollama.service.d/override.conf")
     run("sudo", "tee", "/etc/systemd/system/ollama-warm-model.service", input=service.encode(), stdout=subprocess.DEVNULL)
@@ -405,9 +423,9 @@ def install_docker(_):
         print("  ⚠ Docker not found — skipping (install it first)")
         return
     profile = ram_profile()
-    override = ROOT / "docker/docker.service.d" / f"override-{profile}.conf"
+    override = docker_systemd_override(profile)
     run("sudo", "mkdir", "-p", "/etc/systemd/system/docker.service.d")
-    run("sudo", "cp", str(override), "/etc/systemd/system/docker.service.d/override.conf")
+    run("sudo", "tee", "/etc/systemd/system/docker.service.d/override.conf", input=override.encode(), stdout=subprocess.DEVNULL)
     run("sudo", "systemctl", "daemon-reload")
     run("sudo", "systemctl", "restart", "docker")
     print(f"  ✓ Docker {profile} profile installed")
@@ -415,11 +433,12 @@ def install_docker(_):
 
 def show_profile(_):
     profile = ram_profile()
-    print(f"RAM profile:   {profile}\nCoding model:  {coding_model()}")
+    print(f"RAM profile:    {profile}\nCoding model:   {coding_model(profile)}\nContext length: {ollama_context_length(profile)}")
     if platform.system() == "Darwin":
-        print(f"Ollama config: ollama/ollama.env\nDocker config: docker/desktop/{profile}.json")
+        vm = docker_desktop_settings(profile)
+        print(f"Ollama config:  ollama/ollama.env\nDocker config:  {vm['memoryMiB']} MiB VM / {vm['cpus']} CPUs")
     else:
-        print(f"Ollama config: ollama/ollama.env (+ ollama.service.d/override.conf)\nDocker config: docker/docker.service.d/override-{profile}.conf")
+        print(f"Ollama config:  ollama/ollama.env (+ ollama.service.d/override.conf)\nDocker config:  systemd {profile} override")
 
 
 def doctor(_):
@@ -456,29 +475,25 @@ def start_ollama():
     subprocess.Popen([shutil.which("ollama") or "ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-MODELFILE = ROOT / "ollama/Mellum.Modelfile"
-# Present only in the template from MODELFILE, which honours think: false and
-# answers a request with a suffix as fill-in-the-middle (Neovim completion).
-THINK_OFF_MARKER = "(not $.Think)"
-FIM_MARKER = "<fim_middle>"
-
-
-def model_current(model):
+def model_current(model, profile=None):
     try:
         template = api_json("/api/show", {"model": model}).get("template", "")
-        return THINK_OFF_MARKER in template and FIM_MARKER in template
+        return all(marker in template for marker in coding_template_markers(profile))
     except OSError:
         return False
 
 
-def create_model(model, **kwargs):
-    return run("ollama", "create", model, "-f", str(MODELFILE), **kwargs)
+def create_model(model, profile=None, **kwargs):
+    return run("ollama", "create", model, "-f", str(coding_modelfile(profile, ROOT)), **kwargs)
 
 
 def use_model(args):
-    model = coding_model()
+    profile = ram_profile()
+    model = coding_model(profile)
+    base_model = coding_base_model(profile)
+    modelfile = coding_modelfile(profile, ROOT)
     keepalive = -1
-    print(f"Setting up Ollama and pi-agent: {model}")
+    print(f"Setting up Ollama and pi-agent: {model} ({profile} profile)")
     if not shutil.which("ollama"):
         fail("Ollama not found — install it first.")
     if args.dry_run:
@@ -487,7 +502,7 @@ def use_model(args):
             print(f"  [DRY-RUN] Would ensure {model} is pulled and loaded (keep-alive {keepalive})")
         else:
             print(f"  {model} is present" if has_model(model)
-                  else f"  [DRY-RUN] Would ensure {coding_base_model()} is pulled and build {model} from {MODELFILE.name}")
+                  else f"  [DRY-RUN] Would ensure {base_model} is pulled and build {model} from {modelfile.name}")
             print(f"  [DRY-RUN] Would load {model} (keep-alive {keepalive})")
         print(f"  [DRY-RUN] Would configure pi-agent for {model}")
         return
@@ -501,13 +516,12 @@ def use_model(args):
     if not api_ready():
         fail(f"Ollama unreachable at {ollama_api()}")
     print(f"  Ollama responding at {ollama_api()}")
-    if not has_model(model) or not model_current(model):
-        base_model = coding_base_model()
+    if not has_model(model) or not model_current(model, profile):
         if not has_model(base_model):
             print(f"  pulling {base_model}...")
             run("ollama", "pull", base_model)
-        print(f"  building {model} from {MODELFILE.name} (thinking off unless requested)...")
-        create_model(model)
+        print(f"  building {model} from {modelfile.name}...")
+        create_model(model, profile)
     print(f"  loading {model} (keep-alive {keepalive})...")
     response = api_json("/api/chat", {
         "model": model,
@@ -523,7 +537,9 @@ def use_model(args):
 
 
 def verify_model(args):
-    models = [coding_model()]
+    profile = ram_profile()
+    models = [coding_model(profile)]
+    base_model = coding_base_model(profile)
     prompt = "Create hello.c in the current directory: a C program that prints Hello, World! Then compile it with `cc hello.c -o hello` and run ./hello. Use your tools to do this; do not just show me the code."
     print(f"\n{'MODEL':22} {'WROTE':8} {'COMPILES':10} {'RUNS':9} VERDICT")
     print("-" * 70)
@@ -531,12 +547,12 @@ def verify_model(args):
     for model in models:
         if not has_model(model):
             print(f"  creating {model}...", file=sys.stderr)
-            if not has_model(coding_base_model()) and run("ollama", "pull", coding_base_model(), check=False,
-                                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+            if not has_model(base_model) and run("ollama", "pull", base_model, check=False,
+                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
                 print(f"{model:22} {'-':8} {'-':10} {'-':9} PULL FAILED")
                 failed = True
                 continue
-            if create_model(model, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+            if create_model(model, profile, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
                 print(f"{model:22} {'-':8} {'-':10} {'-':9} CREATE FAILED")
                 failed = True
                 continue

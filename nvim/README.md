@@ -1,7 +1,7 @@
 # Neovim Configuration
 
 A lean Neovim configuration built on LazyVim, with local FIM ghost-text
-(`minuet-ai.nvim` + Ollama `mellum`, the same model as pi), the `pi` coding agent,
+(`minuet-ai.nvim` + Ollama, sharing pi's active model), the `pi` coding agent,
 and [taskbay.nvim](https://github.com/jacobandresen/taskbay.nvim) for task workspaces.
 
 External binaries, language toolchains, and test suites: [DEPENDENCIES.md](DEPENDENCIES.md).
