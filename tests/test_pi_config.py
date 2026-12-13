@@ -23,9 +23,10 @@ class PiConfigTests(unittest.TestCase):
         (self.agent / "sessions").mkdir()
         (self.agent / "sessions/history.jsonl").write_text("history")
         (self.agent / "settings.json").write_text('{"defaultModel":"old","packages":["old"]}')
-        config.install(self.agent)
-        before = (self.agent / "models.json").stat().st_mtime_ns
-        config.install(self.agent)
+        with patch.object(config, "coding_model", return_value="mellum"):
+            config.install(self.agent)
+            before = (self.agent / "models.json").stat().st_mtime_ns
+            config.install(self.agent)
         self.assertEqual(before, (self.agent / "models.json").stat().st_mtime_ns)
         self.assertEqual((self.agent / "auth.json").read_text(), '{"private": true}')
         self.assertEqual((self.agent / "sessions/history.jsonl").read_text(), "history")
@@ -37,7 +38,7 @@ class PiConfigTests(unittest.TestCase):
         self.assertEqual((compat["thinkingFormat"], compat["supportsReasoningEffort"]), ("openai", True),
                          "Ollama honours reasoning_effort; it ignores chat_template_kwargs")
         models = json.loads((self.agent / "models.json").read_text())["providers"]["ollama"]["models"]
-        self.assertEqual([model["id"] for model in models], ["mellum", "qwen3.5:9b"])
+        self.assertEqual([model["id"] for model in models], ["mellum", "ministral", "qwen3.5:9b"])
         self.assertEqual(models[0]["contextWindow"], 32768)
         self.assertEqual(models[0]["thinkingLevelMap"], {"off": "none"}, "Thinking off must reach Ollama")
         self.assertEqual(models[0]["samplingParams"]["temperature"], 0.2)
@@ -48,10 +49,22 @@ class PiConfigTests(unittest.TestCase):
         })
         self.assertEqual(json.loads((self.agent / "settings.json").read_text())["enabledModels"], [
             "ollama/mellum",
+            "ollama/ministral",
             "ollama/qwen3.5:9b",
         ])
         self.assertTrue(json.loads((self.agent / "settings.json").read_text())["quietStartup"])
         self.assertTrue((self.agent / "AGENTS.md").is_symlink())
+
+    def test_8gb_profile_selects_ministral_and_8k_compaction(self):
+        with patch.object(config, "coding_model", return_value="ministral"):
+            config.install(self.agent)
+        settings = json.loads((self.agent / "settings.json").read_text())
+        self.assertEqual(settings["defaultModel"], "ministral")
+        self.assertEqual(settings["compaction"], {
+            "enabled": True,
+            "reserveTokens": 4096,
+            "keepRecentTokens": 3072,
+        })
 
     def test_repo_or_legacy_symlink_is_rejected(self):
         with self.assertRaises(ValueError):

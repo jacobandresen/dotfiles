@@ -15,6 +15,7 @@ pi/agent/bin/
 
 # Pi-managed installation and bundled dependencies
 pi/agent/install/
+pi/agent/npm/
 
 # Go telemetry runtime data
 go/telemetry/

@@ -26,12 +26,89 @@ def ram_profile():
     return "32gb" if gib >= 24 else "16gb" if gib >= 12 else "8gb"
 
 
-def coding_model():
-    return "mellum"
+MODELS = {
+    "8gb": {
+        "model": "ministral",
+        "base": "ministral-3:3b",
+        "modelfile": "ollama/Ministral.Modelfile",
+        "markers": ("<CURSOR>",),
+        "context_length": 8192,
+    },
+    "large": {
+        "model": "mellum",
+        "base": "hf.co/JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF:Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf",
+        "modelfile": "ollama/Mellum.Modelfile",
+        "markers": ("(not $.Think)", "<fim_middle>"),
+        "context_length": 32768,
+    },
+}
 
 
-def coding_base_model():
-    return "hf.co/JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF:Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"
+def model_spec(profile=None):
+    return MODELS["8gb"] if (profile or ram_profile()) == "8gb" else MODELS["large"]
+
+
+def coding_model(profile=None):
+    return model_spec(profile)["model"]
+
+
+def coding_base_model(profile=None):
+    return model_spec(profile)["base"]
+
+
+def coding_modelfile(profile=None, root=None):
+    return (root or ROOT) / model_spec(profile)["modelfile"]
+
+
+def coding_template_markers(profile=None):
+    return model_spec(profile)["markers"]
+
+
+def ollama_context_length(profile=None):
+    return model_spec(profile)["context_length"]
+
+
+def ollama_env_values(root=None, profile=None):
+    source = (root or ROOT) / "ollama/ollama.env"
+    values = dict(line.split("=", 1) for line in source.read_text().splitlines() if line and not line.startswith("#"))
+    values.setdefault("OLLAMA_CONTEXT_LENGTH", str(ollama_context_length(profile)))
+    return values
+
+
+DOCKER_DESKTOP_BASE = {
+    "autoStart": False,
+    "openUIOnStartupDisabled": True,
+    "useVirtualizationFrameworkVirtioFS": True,
+    "useResourceSaver": True,
+}
+
+DOCKER_PROFILES = {
+    "8gb": {
+        "desktop": {"memoryMiB": 2048, "swapMiB": 1024, "cpus": 4, "diskSizeMiB": 32768},
+        "systemd": ("2G", "3G"),
+    },
+    "16gb": {
+        "desktop": {"memoryMiB": 4096, "swapMiB": 1024, "cpus": 4, "diskSizeMiB": 65536},
+        "systemd": ("6G", "7G"),
+    },
+    "32gb": {
+        "desktop": {"memoryMiB": 8192, "swapMiB": 2048, "cpus": 6, "diskSizeMiB": 131072},
+        "systemd": ("12G", "13G"),
+    },
+}
+
+
+def docker_desktop_settings(profile=None):
+    return {**DOCKER_PROFILES[profile or ram_profile()]["desktop"], **DOCKER_DESKTOP_BASE}
+
+
+def docker_systemd_override(profile=None):
+    high, limit = DOCKER_PROFILES[profile or ram_profile()]["systemd"]
+    return f"[Service]\nMemoryHigh={high}\nMemoryMax={limit}\n"
+
+
+def render_ollama_env(values):
+    return "".join(f"{key}={value}\n" for key, value in values.items())
 
 
 

@@ -1,15 +1,15 @@
 # Dotfiles
 
 Solarized Light terminal setup for Neovim, Midnight Commander, kitty and zsh, plus the
-[pi](https://pi.dev) coding agent running JetBrains Mellum 2.1 on local Ollama
-(Qwen and selected GitHub Copilot models as alternatives).
+[pi](https://pi.dev) coding agent running a local European Ollama model by RAM
+profile (JetBrains Mellum 2.1 on ≥16 GB hosts; Mistral Ministral 3 3B on 8 GB hosts).
 
 ## Install
 
 On macOS, Arch, Debian or Ubuntu, from the repository root:
 
 ```sh
-make install   # dependencies, config links, Ollama and pi with mellum
+make install   # dependencies, config links, Ollama and pi for this host's RAM profile
 make doctor    # check the installed tools, changing nothing
 ```
 
@@ -30,15 +30,15 @@ on first launch; other tools are listed in [nvim/DEPENDENCIES.md](nvim/DEPENDENC
 - **Midnight Commander**: a matching Solarized Light skin; F4 opens Neovim.
 - **kitty and zsh**: JetBrainsMono Nerd Font Mono, Solarized Light, a 120×40 layout,
   a DOS-style prompt and a cat-eared `λ ~/` launcher icon.
-- **pi**: Ollama `mellum` by default; Qwen 3.5 9B and the GitHub Copilot models
-  GPT-6.1 Sol and Claude Opus 5.5 as alternatives.
+- **pi**: Ollama `mellum` (≥16 GB) or `ministral` (8 GB) by default; Qwen 3.5 9B
+  and GitHub Copilot models remain available as alternatives.
 - **git-pi**: `git-pi start <issue>` starts pi in a fresh worktree from any
   terminal; `git-pi list` and `git-pi diff` show what's running and what changed.
 
 ## Local model
 
 ```sh
-make use-model      # pull Mellum 2.1, configure and warm pi
+make use-model      # pull and build the host's model, configure and warm pi
 make verify-model   # check that pi writes and runs a C program
 make install-ollama # reapply the Ollama settings
 ```

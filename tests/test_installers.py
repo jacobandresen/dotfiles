@@ -57,31 +57,42 @@ class InstallerTests(unittest.TestCase):
         home = self.root / "home"
         settings = home / "Library/Group Containers/group.com.docker/settings-store.json"
         settings.parent.mkdir(parents=True)
-        settings.write_text('{"memoryMiB": 4096, "other": true}\n')
-        profile = self.root / "docker/desktop/8gb.json"
-        profile.parent.mkdir(parents=True)
-        profile.write_text('{"memoryMiB": 4096, "_comment": "ignored"}\n')
+        base = dict(dotfiles.docker_desktop_settings("8gb"), other=True)
+        settings.write_text(json.dumps(base) + "\n")
         app = self.root / "Docker.app"
         app.mkdir()
-        with patch.object(dotfiles, "ROOT", self.root), patch.object(dotfiles, "HOME", home), \
-             patch.object(dotfiles, "DOCKER_APP", app), patch.object(dotfiles, "ram_profile", return_value="8gb"), \
+        with patch.object(dotfiles, "HOME", home), patch.object(dotfiles, "DOCKER_APP", app), \
+             patch.object(dotfiles, "ram_profile", return_value="8gb"), \
              patch.object(dotfiles, "run") as command, contextlib.redirect_stdout(io.StringIO()):
             dotfiles.docker_macos(None)
             command.assert_not_called()
             self.assertFalse((settings.parent / "settings-store.json.bak").exists())
-            profile.write_text('{"memoryMiB": 8192, "_comment": "ignored"}\n')
-            command.return_value = subprocess.CompletedProcess([], 1)
+        with patch.object(dotfiles, "HOME", home), patch.object(dotfiles, "DOCKER_APP", app), \
+             patch.object(dotfiles, "ram_profile", return_value="32gb"), \
+             patch.object(dotfiles, "run", return_value=subprocess.CompletedProcess([], 1)), \
+             contextlib.redirect_stdout(io.StringIO()):
             dotfiles.docker_macos(None)
         self.assertEqual(json.loads(settings.read_text())["memoryMiB"], 8192)
-        self.assertEqual(json.loads((settings.parent / "settings-store.json.bak").read_text())["memoryMiB"], 4096)
+        self.assertEqual(json.loads((settings.parent / "settings-store.json.bak").read_text())["memoryMiB"], 2048)
+
+    def test_linux_docker_override_uses_ram_profile(self):
+        with patch.object(dotfiles.platform, "system", return_value="Linux"), \
+             patch.object(dotfiles.shutil, "which", return_value="/usr/bin/docker"), \
+             patch.object(dotfiles, "ram_profile", return_value="16gb"), \
+             patch.object(dotfiles, "run") as command, contextlib.redirect_stdout(io.StringIO()):
+            dotfiles.install_docker(None)
+        override = next(call.kwargs["input"] for call in command.call_args_list
+                        if call.args == ("sudo", "tee", "/etc/systemd/system/docker.service.d/override.conf"))
+        self.assertEqual(override, b"[Service]\nMemoryHigh=6G\nMemoryMax=7G\n")
 
     def test_use_model_preloads_without_generation_and_configures_pi(self):
         args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
+             patch.object(dotfiles, "ram_profile", return_value="16gb"), \
              patch.object(dotfiles, "api_ready", return_value=True), \
              patch.object(dotfiles, "has_model", return_value=True), \
              patch.object(dotfiles, "api_json", side_effect=lambda path, *_args, **_kw:
-                          {"template": "... " + dotfiles.THINK_OFF_MARKER + dotfiles.FIM_MARKER} if path == "/api/show"
+                          {"template": "... " + "".join(dotfiles.coding_template_markers("16gb"))} if path == "/api/show"
                           else {"done": True, "done_reason": "load"}) as api, \
              patch.object(dotfiles, "run") as command, \
              patch.object(dotfiles.pi_config, "main") as install, contextlib.redirect_stdout(io.StringIO()):
@@ -91,12 +102,13 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(chat[0].args[1]["messages"], [],
                          "Warmup must load the model without consuming an inference slot")
         self.assertFalse([call for call in api.call_args_list if call.args[0] == "/api/generate"],
-                         "Neovim completion uses mellum itself; no second model is warmed")
+                         "Neovim completion shares the active model; no second model is warmed")
         install.assert_called_once_with([])
 
     def test_use_model_pulls_missing_base_before_building_mellum(self):
         args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
+             patch.object(dotfiles, "ram_profile", return_value="16gb"), \
              patch.object(dotfiles, "api_ready", return_value=True), \
              patch.object(dotfiles, "has_model", return_value=False), \
              patch.object(dotfiles, "api_json", return_value={}), \
@@ -104,13 +116,29 @@ class InstallerTests(unittest.TestCase):
              patch.object(dotfiles.pi_config, "main"), contextlib.redirect_stdout(io.StringIO()):
             dotfiles.use_model(args)
         self.assertEqual([call.args for call in command.call_args_list], [
-            ("ollama", "pull", dotfiles.coding_base_model()),
-            ("ollama", "create", "mellum", "-f", str(dotfiles.MODELFILE)),
+            ("ollama", "pull", dotfiles.coding_base_model("16gb")),
+            ("ollama", "create", "mellum", "-f", str(dotfiles.coding_modelfile("16gb"))),
+        ])
+
+    def test_use_model_builds_ministral_on_8gb_hosts(self):
+        args = dotfiles.argparse.Namespace(dry_run=False)
+        with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
+             patch.object(dotfiles, "ram_profile", return_value="8gb"), \
+             patch.object(dotfiles, "api_ready", return_value=True), \
+             patch.object(dotfiles, "has_model", return_value=False), \
+             patch.object(dotfiles, "api_json", return_value={}), \
+             patch.object(dotfiles, "run") as command, \
+             patch.object(dotfiles.pi_config, "main"), contextlib.redirect_stdout(io.StringIO()):
+            dotfiles.use_model(args)
+        self.assertEqual([call.args for call in command.call_args_list], [
+            ("ollama", "pull", dotfiles.coding_base_model("8gb")),
+            ("ollama", "create", "ministral", "-f", str(dotfiles.coding_modelfile("8gb"))),
         ])
 
     def test_use_model_rebuilds_mellum_with_an_outdated_template(self):
         args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
+             patch.object(dotfiles, "ram_profile", return_value="16gb"), \
              patch.object(dotfiles, "api_ready", return_value=True), \
              patch.object(dotfiles, "has_model", return_value=True), \
              patch.object(dotfiles, "api_json", side_effect=lambda path, *_args, **_kw:
@@ -119,13 +147,19 @@ class InstallerTests(unittest.TestCase):
              patch.object(dotfiles.pi_config, "main"), contextlib.redirect_stdout(io.StringIO()):
             dotfiles.use_model(args)
         self.assertEqual([call.args for call in command.call_args_list],
-                         [("ollama", "create", "mellum", "-f", str(dotfiles.MODELFILE))],
+                         [("ollama", "create", "mellum", "-f", str(dotfiles.coding_modelfile("16gb")))],
                          "An old template that ignores think: false must be replaced")
 
-    def test_mellum_modelfile_disables_thinking_on_request(self):
-        text = dotfiles.MODELFILE.read_text()
-        self.assertIn("FROM " + dotfiles.coding_base_model(), text)
-        self.assertIn("{{ if and $.IsThinkSet " + dotfiles.THINK_OFF_MARKER + " }}<think>\n\n</think>", text)
+    def test_modelfiles_match_host_profiles(self):
+        mellum = dotfiles.coding_modelfile("16gb").read_text()
+        self.assertIn("FROM " + dotfiles.coding_base_model("16gb"), mellum)
+        for marker in dotfiles.coding_template_markers("16gb"):
+            self.assertIn(marker, mellum)
+        ministral = dotfiles.coding_modelfile("8gb").read_text()
+        self.assertIn("FROM " + dotfiles.coding_base_model("8gb"), ministral)
+        self.assertIn("PARSER ministral", ministral)
+        for marker in dotfiles.coding_template_markers("8gb"):
+            self.assertIn(marker, ministral)
 
     def test_dependency_updater_completes_after_writing_pins(self):
         script = self.root / "dotfiles.py"
@@ -174,18 +208,19 @@ class InstallerTests(unittest.TestCase):
 
     def test_linux_ollama_service_uses_current_user_and_repo(self):
         with patch.object(dotfiles.platform, "system", return_value="Linux"), \
-             patch.object(dotfiles, "ram_profile", return_value="8gb"), \
+             patch.object(dotfiles, "ram_profile", return_value="16gb"), \
              patch.object(dotfiles.getpass, "getuser", return_value="tester"), \
              patch.object(dotfiles, "run") as command, contextlib.redirect_stdout(io.StringIO()):
             dotfiles.install_ollama(None)
+        env_call = next(call for call in command.call_args_list
+                        if call.args == ("sudo", "tee", "/etc/ollama/dotfiles.env"))
+        self.assertIn(b"OLLAMA_CONTEXT_LENGTH=32768\n", env_call.kwargs["input"])
         service = next(call.kwargs["input"] for call in command.call_args_list
-                       if call.args[:2] == ("sudo", "tee"))
+                       if call.args == ("sudo", "tee", "/etc/systemd/system/ollama-warm-model.service"))
         self.assertIn(b"User=tester", service)
         self.assertIn(str(REPO).encode() + b"/scripts/dotfiles.py", service)
         self.assertTrue(any(call.args == ("sudo", "systemctl", "restart", "ollama")
                             for call in command.call_args_list))
-        self.assertIn(("sudo", "install", "-D", "-m", "644", str(REPO / "ollama/ollama.env"), "/etc/ollama/dotfiles.env"),
-                      [call.args for call in command.call_args_list])
 
     def test_existing_font_skips_installation(self):
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/fc-list"), \

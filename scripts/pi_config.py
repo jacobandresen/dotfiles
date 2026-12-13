@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""Install the local pi-agent configuration for Mellum 2.1."""
+"""Install the local pi-agent configuration for this host's coding model."""
 
 import argparse
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+from host_tools import coding_model, ollama_api
+
+ROOT = SCRIPTS.parent
 
 
 def write_json(path, value):
@@ -29,6 +35,8 @@ def install(agent_dir, dry_run=False):
     if agent_dir.resolve().is_relative_to(ROOT) or agent_dir.is_symlink() or agent_dir.parent.is_symlink():
         raise ValueError("pi config directory must be a real directory outside this repository")
     settings = json.loads((ROOT / "pi/agent/settings.json.template").read_text())
+    if settings.get("defaultModel") == "auto":
+        settings["defaultModel"] = coding_model()
     models = json.loads((ROOT / "pi/agent/models.json").read_text())
     model = next((m for m in models["providers"]["ollama"]["models"]
                   if m["id"] == settings["defaultModel"]), None)
@@ -50,10 +58,7 @@ def install(agent_dir, dry_run=False):
     skills = agent_dir / "skills"
     if skills.is_symlink() and skills.resolve() == ROOT / "pi/agent/skills":
         skills.unlink()
-    host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
-    if not host.startswith(("http://", "https://")):
-        host = "http://" + host
-    models["providers"]["ollama"]["baseUrl"] = host.rstrip("/") + "/v1"
+    models["providers"]["ollama"]["baseUrl"] = ollama_api().rstrip("/") + "/v1"
     write_json(agent_dir / "settings.json", settings)
     write_json(agent_dir / "models.json", models)
     print(f"pi-agent: {settings['defaultModel']}")
