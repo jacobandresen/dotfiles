@@ -42,6 +42,7 @@ from host_tools import (
 )
 
 DOCKER_APP = Path("/Applications/Docker.app")
+DOCKER_DAEMON_CONFIG = Path("/etc/docker/daemon.json")
 OLLAMA_APP = Path("/Applications/Ollama.app")
 NEOVIM_VERSION = "v0.12.7"
 NEOVIM_SHA256 = hashes.DEPENDENCY_HASHES["neovim"]
@@ -424,9 +425,28 @@ def install_docker(_):
         return
     profile = ram_profile()
     override = docker_systemd_override(profile)
+    slice_unit = ROOT / "docker/slices" / f"docker-workloads-{profile}.slice"
+    daemon_config = DOCKER_DAEMON_CONFIG
+    settings = json.loads(daemon_config.read_text()) if daemon_config.exists() else {}
+    if not isinstance(settings, dict):
+        fail(f"{daemon_config} must contain a JSON object")
+    parent = settings.get("cgroup-parent")
+    if parent not in (None, "docker-workloads.slice"):
+        fail(f"Refusing to replace existing Docker cgroup-parent: {parent}")
+    settings["cgroup-parent"] = "docker-workloads.slice"
+    with tempfile.TemporaryDirectory() as work:
+        staged = Path(work) / "daemon.json"
+        staged.write_text(json.dumps(settings, indent=2) + "\n")
+        run("dockerd", "--validate", "--config-file", str(staged))
+        run("sudo", "install", "-m", "644", str(staged), str(daemon_config))
     run("sudo", "mkdir", "-p", "/etc/systemd/system/docker.service.d")
     run("sudo", "tee", "/etc/systemd/system/docker.service.d/override.conf", input=override.encode(), stdout=subprocess.DEVNULL)
+    run("sudo", "cp", str(slice_unit), "/etc/systemd/system/docker-workloads.slice")
     run("sudo", "systemctl", "daemon-reload")
+    containers = run("docker", "ps", "-q", capture_output=True, text=True)
+    if containers.stdout.strip():
+        print(f"  Docker {profile} profile installed; restart Docker and recreate containers when workloads are idle")
+        return
     run("sudo", "systemctl", "restart", "docker")
     print(f"  ✓ Docker {profile} profile installed")
 

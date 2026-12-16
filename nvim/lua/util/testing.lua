@@ -45,6 +45,20 @@ function M.node_root(path, runner)
   return package_root
 end
 
+function M.playwright_root(path)
+  local stat = vim.uv.fs_stat(path)
+  local dir = stat and stat.type == "directory" and path or vim.fs.dirname(path)
+  while dir do
+    for _, extension in ipairs({ "ts", "js", "mts", "mjs", "cts", "cjs" }) do
+      if vim.uv.fs_stat(vim.fs.joinpath(dir, "playwright.config." .. extension)) then return dir end
+    end
+    if vim.uv.fs_stat(vim.fs.joinpath(dir, ".git")) then break end
+    local parent = vim.fs.dirname(dir)
+    if parent == dir then break end
+    dir = parent
+  end
+end
+
 function M.node_adapter(runner)
   local function root(path) return M.node_root(path, runner) end
   local function config(path)
@@ -95,6 +109,31 @@ function M.node_adapter(runner)
     end
     return spec
   end
+  return adapter
+end
+
+function M.playwright_adapter()
+  local adapter = require("neotest-playwright").adapter({
+    options = {
+      persist_project_selection = true,
+      get_playwright_binary = function()
+        local root = M.playwright_root(vim.fn.getcwd())
+        local binary = root and vim.fs.joinpath(root, "node_modules", ".bin", "playwright")
+        return binary and vim.fn.executable(binary) == 1 and binary or vim.fn.exepath("playwright")
+      end,
+      get_playwright_config = function()
+        local root = M.playwright_root(vim.fn.getcwd())
+        if not root then return nil end
+        for _, extension in ipairs({ "ts", "js", "mts", "mjs", "cts", "cjs" }) do
+          local config = vim.fs.joinpath(root, "playwright.config." .. extension)
+          if vim.uv.fs_stat(config) then return config end
+        end
+      end,
+      get_cwd = function() return M.playwright_root(vim.fn.getcwd()) or vim.fn.getcwd() end,
+      filter_dir = M.filter_dir,
+    },
+  })
+  adapter.name = "Playwright"
   return adapter
 end
 

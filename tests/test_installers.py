@@ -85,6 +85,42 @@ class InstallerTests(unittest.TestCase):
                         if call.args == ("sudo", "tee", "/etc/systemd/system/docker.service.d/override.conf"))
         self.assertEqual(override, b"[Service]\nMemoryHigh=6G\nMemoryMax=7G\n")
 
+    def test_linux_docker_preserves_daemon_settings_and_defers_restart_with_containers(self):
+        config = self.root / "daemon.json"
+        config.write_text('{"log-driver": "local"}\n')
+        saved = {}
+
+        def command(*args, **kwargs):
+            if args[:2] == ("dockerd", "--validate"):
+                saved["settings"] = json.loads(Path(args[-1]).read_text())
+            if args[:3] == ("docker", "ps", "-q"):
+                return subprocess.CompletedProcess(args, 0, "running-container\n")
+            return subprocess.CompletedProcess(args, 0)
+
+        with patch.object(dotfiles, "DOCKER_DAEMON_CONFIG", config), \
+             patch.object(dotfiles.platform, "system", return_value="Linux"), \
+             patch.object(dotfiles, "ram_profile", return_value="32gb"), \
+             patch.object(dotfiles.shutil, "which", return_value="/usr/bin/docker"), \
+             patch.object(dotfiles, "run", side_effect=command) as run, \
+             contextlib.redirect_stdout(io.StringIO()):
+            dotfiles.install_docker(None)
+        self.assertEqual(saved["settings"], {"log-driver": "local", "cgroup-parent": "docker-workloads.slice"})
+        self.assertFalse(any(call.args[:3] == ("sudo", "systemctl", "restart") for call in run.call_args_list))
+        self.assertTrue(any(call.args[-1] == "/etc/systemd/system/docker-workloads.slice"
+                            for call in run.call_args_list))
+
+    def test_linux_docker_refuses_conflicting_cgroup_parent(self):
+        config = self.root / "daemon.json"
+        config.write_text('{"cgroup-parent": "existing.slice"}\n')
+        with patch.object(dotfiles, "DOCKER_DAEMON_CONFIG", config), \
+             patch.object(dotfiles.platform, "system", return_value="Linux"), \
+             patch.object(dotfiles, "ram_profile", return_value="32gb"), \
+             patch.object(dotfiles.shutil, "which", return_value="/usr/bin/docker"), \
+             patch.object(dotfiles, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "existing Docker cgroup-parent"):
+                dotfiles.install_docker(None)
+        run.assert_not_called()
+
     def test_use_model_preloads_without_generation_and_configures_pi(self):
         args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \

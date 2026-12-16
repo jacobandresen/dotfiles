@@ -47,6 +47,12 @@ The warmed model stays loaded until Ollama stops or loads another one.
 
 ## Host state
 
+- On Linux, `make install-docker` puts newly created containers in a
+  `docker-workloads.slice` budget (32 GB profile: 10 GB soft, 12 GB hard,
+  1 GB swap). Existing daemon JSON settings are preserved. With running
+  containers, installation defers the Docker restart: when workloads finish,
+  restart Docker and recreate containers so they enter the slice. The
+  `docker.service` limit alone does not cover containers.
 - Neovim plugins have no tracked lockfile; update them with `:Lazy update`.
 - `make install-pi` writes only `~/.pi/agent/settings.json` and `models.json` and
   links the shared instructions; sessions and logins stay. `PI_CODING_AGENT_DIR`

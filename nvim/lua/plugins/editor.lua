@@ -47,6 +47,16 @@ return {
       { "<leader>De", function() require("util.db").execute("'<,'>") end, mode = "x", desc = "DB Execute Selection" },
     },
     init = function()
+      -- machine-local connections (untracked): .local/db.lua returns { name = url }
+      local local_dbs = vim.fn.stdpath("config") .. "/.local/db.lua"
+      if vim.uv.fs_stat(local_dbs) then
+        local ok, dbs = pcall(dofile, local_dbs)
+        if ok and type(dbs) == "table" then
+          vim.g.dbs = vim.tbl_extend("force", vim.g.dbs or {}, dbs)
+        else
+          vim.notify("Failed to load " .. local_dbs .. ": " .. tostring(dbs), vim.log.levels.WARN)
+        end
+      end
       vim.g.db_ui_use_nerd_fonts = 1
       vim.g.db_ui_save_location = vim.fn.stdpath("data") .. "/db_ui"
       vim.g.db_ui_show_help = 0

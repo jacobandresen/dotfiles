@@ -26,6 +26,7 @@ return {
           Comment = { fg = "#657b83" },
           ["@comment"] = { link = "Comment" },
           LineNr = { fg = "#93a1a1" },
+          SpellBad = { underline = true, strikethrough = false, cterm = { underline = true, strikethrough = false } },
         }
       end,
     },
