@@ -170,6 +170,7 @@ local function wait(code, message, timeout)
   local diagnostics = lua([[
     local info = {
       notifications = probe.notifications,
+      warnings = probe.warnings,
       adapters = require("neotest").state.adapter_ids(),
       current_filetype = vim.bo.filetype,
       messages = vim.fn.execute("messages"),
@@ -222,10 +223,11 @@ local ok, failure = pcall(function()
     for _, name in ipairs({ "mason.nvim", "mason-lspconfig.nvim", "nvim-treesitter" }) do
       if config.plugins[name] then plugin.values(config.plugins[name], "opts", false).ensure_installed = {} end
     end
-    _G.probe = { runs = 0, completed = 0, notifications = {}, run_ids = {} }
+    _G.probe = { runs = 0, completed = 0, notifications = {}, warnings = {}, run_ids = {} }
     local notify = vim.notify
     vim.notify = function(message, level, opts)
       if level and level >= vim.log.levels.ERROR then probe.notifications[#probe.notifications + 1] = message end
+      if level == vim.log.levels.WARN then probe.warnings[#probe.warnings + 1] = message end
       return notify(message, level, opts)
     end
     local neotest = assert(config.plugins.neotest,
@@ -604,7 +606,7 @@ local ok, failure = pcall(function()
     assert(#probe.run_ids == previous_bulk_runs + 3, "Folder selection must run each language root once")
     for index = previous_bulk_runs + 1, #probe.run_ids do
       local id = probe.run_ids[index]
-      assert(expected[id], "Folder run escaped the selected directory")
+      assert(expected[id], "Folder run escaped the selected directory: " .. id)
       expected[id] = nil
     end
     assert(next(expected) == nil, "Folder run omitted a language project")

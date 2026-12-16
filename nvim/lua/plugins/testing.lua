@@ -32,6 +32,7 @@ return {
         args = function(runner) return runner == "pytest" and { "-vv", "-s" } or {} end,
       })
       python.name = "Python"
+      python.filter_dir = testing.filter_dir
       return {
         consumers = {
           test_output = require("util.test_output"),
@@ -46,7 +47,7 @@ return {
           testing.playwright_adapter(),
           testing.rust_adapter(),
         },
-        discovery = { concurrent = 2, filter_dir = testing.filter_dir },
+        discovery = { concurrent = 2, filter_dir = testing.discovery_filter_dir },
         summary = {
           animated = false,
           count = true,

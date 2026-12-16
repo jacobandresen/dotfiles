@@ -29,11 +29,19 @@ External binaries, language toolchains, and test suites: [DEPENDENCIES.md](DEPEN
 
 Only one left sidebar is open per tab (File Explorer `Space e`, Test Explorer
 `Space t s`, or Dadbod `Space D u`). Opening the test view discovers C#, Python,
-JS/TS (Vitest/Jest), and Rust unit tests recursively across nested subprojects
-(excluding `e2e`, `integration`, and `*IntegrationTests` folders) without running
-them. `:TestView [dir]` opens a workspace; `:TestView! [dir]` rescans it.
+JS/TS (Vitest/Jest), and Rust unit tests recursively across nested subprojects,
+plus Playwright tests under projects with a `playwright.config.*` file.
+Unit adapters exclude `e2e`; Playwright includes it. All adapters exclude
+`integration` and `*IntegrationTests` folders. Discovery does not run tests.
+Playwright uses the selected test's nearest config and local (or workspace-hoisted)
+executable, independently of Neovim's working directory.
+`:TestView [dir]` opens a workspace; `:TestView! [dir]` rescans it.
 Project headers and directory rows are runnable (`r` / `Space t r`) and
 cancellable (`u` / `Space t S`).
+
+Output panels and their selections are independent per tab. Live updates are
+coalesced over 100 ms, unchanged content is not rewritten, and closed panels
+stop reading output until reopened.
 
 | Key | Action |
 | --- | --- |
@@ -61,6 +69,15 @@ does **not** execute it. Standalone SQL buffers can also use `b:db`, `g:db`,
 | `Space D e` | Execute the whole query buffer, or selected lines in Visual mode |
 | `Space E` / `Space W` | Edit bind `:parameters` / save scratch query (buffer-local) |
 
+## Markdown Rendering (`lua/util/markdown.lua`)
+
+`Space u m` toggles rendering for the current Markdown buffer. Updates are
+debounced by 150 ms; rendering adds no gutter signs or external LaTeX conversion
+processes. Normal files and `nofile` previews are supported. At attachment,
+buffers over 1 MiB or 10,000 lines stay unrendered, including unsaved buffers.
+Both Markdown parsers must load successfully; otherwise a warning explains
+how to install them with `:TSInstall markdown markdown_inline`.
+
 ## Text Transforms & Extra Shortcuts (`lua/config/keymaps.lua`)
 
 | Key | Action |
@@ -70,3 +87,15 @@ does **not** execute it. Standalone SQL buffers can also use `b:db`, `g:db`,
 | `Space f I` / `Space s B` | Find files including ignored / exact buffer-line search |
 | `Space g d` | Lazydocker |
 | `Space r c` / `Space d D` | Cargo Clippy / Rust debuggables (`rust` buffers) |
+
+## Runtime Safeguards
+
+- Debugger executable/DLL prompts abort on cancellation or unreadable files.
+- Unreadable or invalid pi settings produce a one-time warning before inline
+  completion falls back to `mellum`. A valid non-Ollama provider keeps that
+  local fallback without a warning.
+- Clipboard integration uses Neovim's provider detection and preserves explicit
+  `g:clipboard` settings. Desktop providers enable `unnamedplus`; detected OSC 52
+  support keeps copying explicit (`"+y`) and ordinary pastes local, avoiding
+  automatic terminal clipboard-read requests. Use the terminal's paste shortcut
+  for its clipboard. Without a provider, normal registers remain available.

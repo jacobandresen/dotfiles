@@ -18,11 +18,12 @@ end
 
 function M.find_tests(root)
   local nio = require("nio")
-  local directories, tests = { root }, {}
   local adapters = require("neotest.config").adapters
-  local filter_dir = require("util.testing").filter_dir
+  local directories, tests = { { path = root, adapters = adapters } }, {}
+  local filter_dir = require("util.testing").discovery_filter_dir
   while #directories > 0 do
-    local dir = table.remove(directories)
+    local entry = table.remove(directories)
+    local dir = entry.path
     local err, scan = nio.uv.fs_scandir(dir)
     assert(scan, "Cannot discover test projects in " .. dir .. ": " .. tostring(err))
     nio.scheduler()
@@ -30,15 +31,23 @@ function M.find_tests(root)
       local name, kind = vim.uv.fs_scandir_next(scan)
       if not name then break end
       if kind == "directory" and filter_dir(name) then
-        directories[#directories + 1] = vim.fs.joinpath(dir, name)
+        local path = vim.fs.joinpath(dir, name)
+        local eligible = {}
+        for _, adapter in ipairs(entry.adapters) do
+          if not adapter.filter_dir or adapter.filter_dir(name, vim.fs.relpath(root, path), root) then
+            eligible[#eligible + 1] = adapter
+          end
+        end
+        if #eligible > 0 then directories[#directories + 1] = { path = path, adapters = eligible } end
       elseif kind == "file" then
         local path = vim.fs.joinpath(dir, name)
-        for _, adapter in ipairs(adapters) do
+        for _, adapter in ipairs(entry.adapters) do
           nio.scheduler()
           if adapter.is_test_file(path) then
             nio.scheduler()
             local key = adapter.name .. ":" .. (adapter.root(path) or dir)
             if not tests[key] then tests[key] = path end
+            break
           end
         end
       end

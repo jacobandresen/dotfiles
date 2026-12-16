@@ -3,12 +3,26 @@ local config = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h:h:h")
 
 local function ollama_model()
 	local dir = vim.env.PI_CODING_AGENT_DIR or (vim.env.HOME .. "/.pi/agent")
-	local ok, lines = pcall(vim.fn.readfile, dir .. "/settings.json")
+	local path = dir .. "/settings.json"
+	local reason
+	local ok, lines = pcall(vim.fn.readfile, path)
 	if ok then
 		local decoded_ok, settings = pcall(vim.json.decode, table.concat(lines, "\n"))
-		if decoded_ok and type(settings) == "table" and settings.defaultProvider == "ollama" and settings.defaultModel then
-			return settings.defaultModel
+		if not decoded_ok or type(settings) ~= "table" or vim.islist(settings) then
+			reason = "expected a JSON object"
+		elseif settings.defaultProvider == "ollama" then
+			if type(settings.defaultModel) == "string" and settings.defaultModel:match("%S") then
+				return settings.defaultModel
+			end
+			reason = "Ollama defaultModel must be a nonempty string"
 		end
+	else
+		reason = "could not read settings"
+	end
+	if reason then
+		vim.schedule(function()
+			vim.notify_once("Inline AI: " .. path .. ": " .. reason .. "; using mellum.", vim.log.levels.WARN)
+		end)
 	end
 	return "mellum"
 end

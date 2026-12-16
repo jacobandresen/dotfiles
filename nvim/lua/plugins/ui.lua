@@ -94,12 +94,10 @@ return {
   {
     "MeanderingProgrammer/render-markdown.nvim",
     ft = { "markdown" },
+    dependencies = { "nvim-treesitter/nvim-treesitter" },
     keys = {
       { "<leader>um", "<cmd>RenderMarkdown buf_toggle<cr>", ft = "markdown", desc = "Toggle Markdown Rendering" },
     },
-    opts = {
-      enabled = true,
-      anti_conceal = { enabled = false },
-    },
+    opts = function() return require("util.markdown").opts end,
   },
 }

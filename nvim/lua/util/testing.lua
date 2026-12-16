@@ -3,7 +3,7 @@ local M = {}
 local excluded = {
   node_modules = true, bin = true, obj = true, dist = true, build = true,
   target = true, coverage = true, ["test-results"] = true, __pycache__ = true,
-  venv = true, e2e = true, integration = true,
+  venv = true, integration = true,
 }
 
 local function read_json(path)
@@ -13,8 +13,12 @@ local function read_json(path)
   return vim.json.decode(content)
 end
 
-function M.filter_dir(name)
+function M.discovery_filter_dir(name)
   return not excluded[name:lower()] and not name:match("^%.") and not name:lower():match("integrationtests$")
+end
+
+function M.filter_dir(name)
+  return name:lower() ~= "e2e" and M.discovery_filter_dir(name)
 end
 
 local function node_config(root, runner)
@@ -59,6 +63,21 @@ function M.playwright_root(path)
   end
 end
 
+function M.node_binary(root, runner)
+  local dir = root
+  while dir do
+    local path = vim.fs.joinpath(dir, "node_modules", ".bin", runner)
+    if vim.fn.executable(path) == 1 then return path end
+    if vim.uv.fs_stat(vim.fs.joinpath(dir, ".git")) then break end
+    local parent = vim.fs.dirname(dir)
+    if parent == dir then break end
+    dir = parent
+  end
+  local binary = vim.fn.exepath(runner)
+  assert(binary ~= "", "Install " .. runner .. " dependencies in " .. root .. " before running tests")
+  return binary
+end
+
 function M.node_adapter(runner)
   local function root(path) return M.node_root(path, runner) end
   local function config(path)
@@ -71,6 +90,7 @@ function M.node_adapter(runner)
   local adapter = require("neotest-" .. runner)(opts)
   adapter.name = runner == "vitest" and "Vitest" or "Jest"
   adapter.root = root
+  adapter.filter_dir = M.filter_dir
   adapter.is_test_file = function(path)
     if not path then return false end
     local ext = path:match("%.([^.]+)$")
@@ -89,17 +109,7 @@ function M.node_adapter(runner)
   adapter.build_spec = function(args)
     if args[cmd_opt] then return build_spec(args) end
     local dir = assert(root(args.tree:data().path), "No " .. runner .. " project for this test")
-    local binary
-    while dir do
-      local path = vim.fs.joinpath(dir, "node_modules", ".bin", runner)
-      if vim.fn.executable(path) == 1 then binary = path; break end
-      if vim.uv.fs_stat(vim.fs.joinpath(dir, ".git")) then break end
-      local parent = vim.fs.dirname(dir)
-      if parent == dir then break end
-      dir = parent
-    end
-    binary = binary or vim.fn.exepath(runner)
-    assert(binary ~= "", "Install " .. runner .. " dependencies in this project before running tests")
+    local binary = M.node_binary(dir, runner)
     local spec = build_spec(args)
     if spec then
       spec.command[1] = binary
@@ -113,27 +123,74 @@ function M.node_adapter(runner)
 end
 
 function M.playwright_adapter()
+  local function current_root()
+    return assert(M.playwright_root(vim.api.nvim_buf_get_name(0)) or M.playwright_root(vim.fn.getcwd()),
+      "No Playwright project for the current buffer")
+  end
   local adapter = require("neotest-playwright").adapter({
     options = {
       persist_project_selection = true,
       get_playwright_binary = function()
-        local root = M.playwright_root(vim.fn.getcwd())
-        local binary = root and vim.fs.joinpath(root, "node_modules", ".bin", "playwright")
-        return binary and vim.fn.executable(binary) == 1 and binary or vim.fn.exepath("playwright")
+        return M.node_binary(current_root(), "playwright")
       end,
       get_playwright_config = function()
-        local root = M.playwright_root(vim.fn.getcwd())
-        if not root then return nil end
-        for _, extension in ipairs({ "ts", "js", "mts", "mjs", "cts", "cjs" }) do
-          local config = vim.fs.joinpath(root, "playwright.config." .. extension)
-          if vim.uv.fs_stat(config) then return config end
-        end
+        return node_config(current_root(), "playwright")
       end,
-      get_cwd = function() return M.playwright_root(vim.fn.getcwd()) or vim.fn.getcwd() end,
-      filter_dir = M.filter_dir,
+      get_cwd = current_root,
+      filter_dir = M.discovery_filter_dir,
     },
   })
   adapter.name = "Playwright"
+  adapter.root = M.playwright_root
+  local is_test_file = adapter.is_test_file
+  adapter.is_test_file = function(path)
+    return path ~= nil and M.playwright_root(path) ~= nil and is_test_file(path)
+  end
+  -- Upstream discovery uses one cwd-based config cache, even in static mode.
+  -- Parse files directly so nested projects can be discovered concurrently.
+  adapter.discover_positions = function(path)
+    return require("neotest.lib").treesitter.parse_positions(path, [[
+      (call_expression
+        function: (member_expression) @func_name (#eq? @func_name "test.describe")
+        arguments: (arguments
+          (string (string_fragment) @namespace.name)) @namespace.definition)
+      (call_expression
+        function: (identifier) @func_name (#eq? @func_name "test")
+        arguments: (arguments
+          (string (string_fragment) @test.name)) @test.definition)
+      (call_expression
+        function: (member_expression) @func_name
+          (#any-of? @func_name "test.only" "test.fixme" "test.skip")
+        arguments: (arguments
+          (string (string_fragment) @test.name)) @test.definition)
+    ]], { nested_tests = true, position_id = "require('neotest-playwright.discover')._position_id" })
+  end
+  -- Upstream's path callbacks take no arguments; keep each run's inputs local.
+  adapter.build_spec = function(args)
+    local pos = args.tree:data()
+    local root = assert(M.playwright_root(pos.path), "No Playwright project for " .. pos.path)
+    local options = adapter.options
+    local filter = pos.path
+    if pos.type ~= "dir" and pos.type ~= "file" then
+      local range = pos.range or args.tree:closest_value_for("range")
+      filter = filter .. ":" .. (range[1] + 1)
+    end
+    local command_options = vim.tbl_extend("force",
+      require("neotest-playwright.preset-options").COMMAND_PRESETS[options.preset], {
+        bin = M.node_binary(root, "playwright"),
+        config = node_config(root, "playwright"),
+        projects = pos.project_id and { pos.project_id } or options.projects,
+        testFilter = filter,
+      })
+    local extra_args = vim.list_extend(vim.deepcopy(args.extra_args or {}), options.extra_args or {})
+    local results_path = require("neotest.async").fn.tempname() .. ".json"
+    return {
+      command = require("neotest-playwright.build-command").buildCommand(command_options, extra_args),
+      cwd = root,
+      context = { results_path = results_path, file = pos.path },
+      env = vim.tbl_extend("force", { PLAYWRIGHT_JSON_OUTPUT_NAME = results_path }, options.env),
+    }
+  end
   return adapter
 end
 

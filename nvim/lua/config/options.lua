@@ -12,7 +12,7 @@ opt.relativenumber = false
 opt.cursorline = false
 opt.signcolumn = "auto:1" -- show diagnostic and breakpoint signs when present
 opt.list = false -- no visible whitespace markers in the editor
-opt.clipboard = "unnamedplus" -- LazyVim disables it over SSH; keep it on
+require("util.clipboard").setup()
 opt.iskeyword:append("-")
 opt.winborder = "rounded"
 opt.pumblend = 0 -- opaque popups; blending shows code through blank cells

@@ -24,7 +24,22 @@ local function launch_program(name, adapter, prompt, dir)
     name = name,
     type = adapter,
     request = "launch",
-    program = function() return vim.fn.input(prompt, vim.fn.getcwd() .. dir, "file") end,
+    program = function()
+      local ok, path = pcall(vim.fn.input, { prompt = prompt, default = vim.fn.getcwd() .. dir, completion = "file", cancelreturn = "" })
+      if not ok then
+        if not tostring(path):match("Vim:Interrupt") then
+          vim.notify("Cannot select debug target: " .. tostring(path), vim.log.levels.ERROR)
+        end
+        return require("dap").ABORT
+      end
+      if path == "" then return require("dap").ABORT end
+      path = vim.fn.fnamemodify(vim.fn.expand(path), ":p")
+      if vim.fn.filereadable(path) ~= 1 then
+        vim.notify("Debug target is not a readable file: " .. path, vim.log.levels.WARN)
+        return require("dap").ABORT
+      end
+      return path
+    end,
     cwd = "${workspaceFolder}",
     stopOnEntry = false,
   }
