@@ -1,7 +1,0 @@
-[Unit]
-Description=Docker container memory budget
-
-[Slice]
-MemoryHigh=5G
-MemoryMax=7G
-MemorySwapMax=1G

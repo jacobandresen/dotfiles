@@ -44,6 +44,9 @@ alias vim="nvim"
 export EDITOR=nvim
 export VISUAL=nvim
 
+# No "Update Available" box when pi starts; `pi update` still checks.
+export PI_SKIP_VERSION_CHECK=1
+
 # Midnight Commander's F3 (View) uses $VIEWER when its internal viewer is off.
 export VIEWER='nvim -R'
 # Kept separate from $PAGER (less) so man/git paging is unaffected.

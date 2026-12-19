@@ -1,4 +1,3 @@
--- Run: timeout 160 nvim --headless -u NONE -i NONE -l nvim/tests/testing.lua
 -- Add NVIM_TEST_KAS=/home/jacob/Projects/KAS to exercise existing KAS unit tests.
 local uv = vim.uv
 local temp = vim.fn.tempname()
@@ -474,7 +473,17 @@ local ok, failure = pcall(function()
   wait("return #Snacks.picker.get({source = 'explorer'}) == 1", "Other tab's explorer must open")
   lua("vim.api.nvim_set_current_tabpage(test_tab)")
   rpc("nvim_input", " e")
-  wait("return #Snacks.picker.get({source = 'explorer', tab = false}) == 2", "Each tab must have its own explorer")
+  wait(
+    [[
+    -- The current tab's explorer only counts once it is drawn.
+    return #Snacks.picker.get({source = "explorer", tab = false}) == 2
+      and #Snacks.picker.get({source = "explorer"}) == 1
+      and vim.iter(vim.api.nvim_tabpage_list_wins(0)):any(function(win)
+        return vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "snacks_picker_list"
+      end)
+  ]],
+    "Each tab must have its own explorer"
+  )
   rpc("nvim_input", " ts")
   wait(
     [[
@@ -606,7 +615,11 @@ local ok, failure = pcall(function()
     assert(#probe.run_ids == previous_bulk_runs + 3, "Folder selection must run each language root once")
     for index = previous_bulk_runs + 1, #probe.run_ids do
       local id = probe.run_ids[index]
-      assert(expected[id], "Folder run escaped the selected directory: " .. id)
+      assert(expected[id], "Folder run escaped the selected directory: " .. id .. "\n" .. vim.inspect({
+        runs = vim.list_slice(probe.run_ids, previous_bulk_runs + 1),
+        adapters = require("neotest").state.adapter_ids(),
+        now = require("neotest").test_workspace.directory_runs(fixture .. "/rust"),
+      }))
       expected[id] = nil
     end
     assert(next(expected) == nil, "Folder run omitted a language project")
@@ -884,6 +897,11 @@ local ok, failure = pcall(function()
   lua("assert(#probe.notifications == 0, table.concat(probe.notifications, '\\n'))")
 end)
 process:kill("sigterm")
+-- Neovim can outlive the signal, keeping its language servers and their memory.
+if not vim.wait(3000, function() return exited ~= nil end, 20) then
+  process:kill("sigkill")
+  vim.wait(1000, function() return exited ~= nil end, 20)
+end
 for _, handle in ipairs({ input, output, errors, process }) do
   if not handle:is_closing() then handle:close() end
 end

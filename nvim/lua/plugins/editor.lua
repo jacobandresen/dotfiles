@@ -22,28 +22,21 @@ return {
     end,
   },
 
-  -- ensure parsers for every language we debug/edit are installed
-  {
-    "nvim-treesitter/nvim-treesitter",
-    opts = function(_, opts)
-      opts.ensure_installed = opts.ensure_installed or {}
-      vim.list_extend(opts.ensure_installed, {
-        "c_sharp", "rust", "java", "javascript", "typescript", "tsx",
-      })
-    end,
-  },
+  -- parsers LazyVim and its extras do not already install
+  { "nvim-treesitter/nvim-treesitter", opts = { ensure_installed = { "c_sharp", "rust" } } },
 
   -- database support (util.sidebars closes sibling sidebars automatically on FileType/BufWinEnter)
   {
     "kristijanhusak/vim-dadbod-ui",
     dependencies = {
       { "tpope/vim-dadbod", cmd = "DB" },
-      { "kristijanhusak/vim-dadbod-completion", ft = { "sql", "mysql", "plsql" } },
+      { "kristijanhusak/vim-dadbod-completion", ft = { "sql", "mysql", "plsql" }, dependencies = { "tpope/vim-dadbod" } },
     },
     cmd = { "DBUI", "DBUIToggle", "DBUIClose" },
     keys = {
-      { "<leader>Du", "<cmd>DBUIToggle<cr>", desc = "DB Toggle UI" },
+      { "<leader>Du", function() require("util.project_db").connect() vim.cmd("DBUIToggle") end, desc = "DB Toggle UI" },
       { "<leader>De", function() require("util.db").execute("%") end, desc = "DB Execute Query" },
+      { "<leader>Ds", function() require("util.db").execute_statement() end, desc = "DB Execute Statement" },
       { "<leader>De", function() require("util.db").execute("'<,'>") end, mode = "x", desc = "DB Execute Selection" },
     },
     init = function()
@@ -62,6 +55,13 @@ return {
       vim.g.db_ui_show_help = 0
       -- Saving is separate from executing; avoid accidental duplicate writes.
       vim.g.db_ui_execute_on_save = 0
+      vim.api.nvim_create_autocmd("FileType", {
+        group = vim.api.nvim_create_augroup("project_db", { clear = true }),
+        pattern = { "sql", "mysql", "plsql" },
+        callback = function(args)
+          if vim.bo[args.buf].buftype == "" then require("util.project_db").connect(args.buf) end
+        end,
+      })
       vim.api.nvim_create_autocmd("FileType", {
         group = vim.api.nvim_create_augroup("dbui_keys", { clear = true }),
         pattern = "dbui",

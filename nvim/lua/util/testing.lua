@@ -13,12 +13,14 @@ local function read_json(path)
   return vim.json.decode(content)
 end
 
-function M.discovery_filter_dir(name)
+function M.discovery_filter_dir(name, path)
+  -- "build" is output, except among tests (test/build/).
+  if name == "build" and path and path:match("%f[%w]tests?/build$") then return true end
   return not excluded[name:lower()] and not name:match("^%.") and not name:lower():match("integrationtests$")
 end
 
-function M.filter_dir(name)
-  return name:lower() ~= "e2e" and M.discovery_filter_dir(name)
+function M.filter_dir(name, path)
+  return name:lower() ~= "e2e" and M.discovery_filter_dir(name, path)
 end
 
 local function node_config(root, runner)
@@ -28,11 +30,22 @@ local function node_config(root, runner)
   end
 end
 
-function M.node_root(path, runner)
+-- The first truthy visit(dir), from path's directory up to the enclosing Git root.
+local function find_up(path, visit)
   local stat = vim.uv.fs_stat(path)
   local dir = stat and stat.type == "directory" and path or vim.fs.dirname(path)
-  local package_root
   while dir do
+    local found = visit(dir)
+    if found then return found end
+    local parent = vim.fs.dirname(dir)
+    if parent == dir or vim.uv.fs_stat(vim.fs.joinpath(dir, ".git")) then return end
+    dir = parent
+  end
+end
+
+function M.node_root(path, runner)
+  local package_root
+  return find_up(path, function(dir)
     if node_config(dir, runner) then return dir end
     local manifest = vim.fs.joinpath(dir, "package.json")
     if not package_root and vim.uv.fs_stat(manifest) then
@@ -41,39 +54,18 @@ function M.node_root(path, runner)
         package_root = dir
       end
     end
-    if vim.uv.fs_stat(vim.fs.joinpath(dir, ".git")) then break end
-    local parent = vim.fs.dirname(dir)
-    if parent == dir then break end
-    dir = parent
-  end
-  return package_root
+  end) or package_root
 end
 
 function M.playwright_root(path)
-  local stat = vim.uv.fs_stat(path)
-  local dir = stat and stat.type == "directory" and path or vim.fs.dirname(path)
-  while dir do
-    for _, extension in ipairs({ "ts", "js", "mts", "mjs", "cts", "cjs" }) do
-      if vim.uv.fs_stat(vim.fs.joinpath(dir, "playwright.config." .. extension)) then return dir end
-    end
-    if vim.uv.fs_stat(vim.fs.joinpath(dir, ".git")) then break end
-    local parent = vim.fs.dirname(dir)
-    if parent == dir then break end
-    dir = parent
-  end
+  return find_up(path, function(dir) return node_config(dir, "playwright") and dir end)
 end
 
 function M.node_binary(root, runner)
-  local dir = root
-  while dir do
+  local binary = find_up(root, function(dir)
     local path = vim.fs.joinpath(dir, "node_modules", ".bin", runner)
-    if vim.fn.executable(path) == 1 then return path end
-    if vim.uv.fs_stat(vim.fs.joinpath(dir, ".git")) then break end
-    local parent = vim.fs.dirname(dir)
-    if parent == dir then break end
-    dir = parent
-  end
-  local binary = vim.fn.exepath(runner)
+    return vim.fn.executable(path) == 1 and path
+  end) or vim.fn.exepath(runner)
   assert(binary ~= "", "Install " .. runner .. " dependencies in " .. root .. " before running tests")
   return binary
 end
@@ -103,7 +95,7 @@ function M.node_adapter(runner)
     for part in vim.gsplit(vim.fs.relpath(project, path), "/", { plain = true, trimempty = true }) do
       if not M.filter_dir(part) then return false end
     end
-    return true
+    return not require("util.node_test").is_test_file(path)
   end
   local build_spec = adapter.build_spec
   adapter.build_spec = function(args)
@@ -194,7 +186,6 @@ function M.playwright_adapter()
   return adapter
 end
 
-local dotnet_parser_configured = false
 local summary_configured = false
 
 function M.configure_summary()
@@ -215,92 +206,6 @@ function M.configure_summary()
     return summary
   end
   summary_configured = true
-end
-
-function M.configure_dotnet_parser()
-  if dotnet_parser_configured then return end
-  vim.treesitter.language.register("c_sharp", "cs")
-  local adapter = require("neotest-dotnet")
-  local build = adapter._build_position
-  adapter._build_position = function(path, source, captured)
-    local position = build(path, source, captured)
-    local ns = captured["namespace.definition"]
-    if ns and ns:type() == "file_scoped_namespace_declaration" then
-      local root = ns
-      while root:parent() do root = root:parent() end
-      local _, _, row, col = root:range()
-      position.range[3], position.range[4] = row, col
-    end
-    return position
-  end
-  dotnet_parser_configured = true
-end
-
-function M.dotnet_adapter()
-  local adapter = require("neotest-dotnet")({ discovery_root = "project" })
-  adapter.name = ".NET"
-  adapter.filter_dir = M.filter_dir
-  local discover = adapter.discover_positions
-  adapter.discover_positions = function(path)
-    M.configure_dotnet_parser()
-    local subprocess = require("neotest.lib").subprocess
-    if subprocess.enabled() then
-      local _, err = subprocess.call("require('util.testing').configure_dotnet_parser", {})
-      assert(not err, "Cannot configure the C# test parser: " .. tostring(err))
-    end
-    return discover(path)
-  end
-  function adapter.build_spec(args)
-    assert(args.strategy ~= "dap", "Use the project's existing DAP configuration to debug .NET tests")
-    local groups = {}
-    local utils = require("neotest-dotnet.utils.build-spec-utils")
-    for _, position in args.tree:iter() do
-      if position.type == "test" then
-        local root = assert(adapter.root(position.path), "No C# project for " .. position.path)
-        groups[root] = groups[root] or {}
-        groups[root][utils.build_test_fqn(position.running_id or position.id)] = true
-      end
-    end
-    local specs = {}
-    for root, tests in pairs(groups) do
-      local projects = {}
-      for name in vim.fs.dir(root) do
-        if name:match("%.csproj$") then projects[#projects + 1] = vim.fs.joinpath(root, name) end
-      end
-      assert(#projects == 1, "Expected one C# project in " .. root)
-      local global = vim.fs.find("global.json", { path = root, upward = true })[1]
-      local platform = global and ((read_json(global).test or {}).runner == "Microsoft.Testing.Platform")
-      local results = vim.fn.tempname() .. ".trx"
-      local filters = {}
-      for name in pairs(tests) do filters[#filters + 1] = "FullyQualifiedName=" .. name end
-      table.sort(filters)
-      local command = platform
-        and {
-          "dotnet", "test", "--project", projects[1], "--report-trx",
-          "--report-trx-filename", vim.fs.basename(results),
-          "--results-directory", vim.fs.dirname(results),
-          "--minimum-expected-tests", "1", "--no-ansi",
-        }
-        or {
-          "dotnet", "test", projects[1],
-          "--logger", "trx;LogFileName=" .. vim.fs.basename(results),
-          "--results-directory", vim.fs.dirname(results),
-        }
-      vim.list_extend(command, { "--filter", table.concat(filters, "|") })
-      vim.list_extend(command, args.extra_args or {})
-      specs[#specs + 1] = {
-        command = command,
-        cwd = root,
-        context = { results_path = results, file = args.tree:data().path, id = args.tree:data().id },
-      }
-    end
-    return specs
-  end
-  local solution = require("neotest.lib").files.match_root_pattern("*.sln", "*.slnx")
-  local project = adapter.root
-  return vim.tbl_extend("force", adapter, {
-    root = function(path) return solution(path) or project(path) end,
-  })
 end
 
 function M.open_summary()
@@ -350,20 +255,35 @@ function M.toggle_view()
   M.open_view()
 end
 
-local function run_target(target)
-  local buf_path = vim.api.nvim_buf_get_name(0)
-  local state = require("neotest").state
-  local adapter
-  for _, id in ipairs(state.adapter_ids()) do
-    local positions = state.positions(id)
-    if positions and positions:get_key(buf_path) then adapter = id; break end
-  end
+local function run_target(target, strategy)
+  local path = vim.api.nvim_buf_get_name(0)
   M.open_view()
-  require("neotest").run.run(target and { target, adapter = adapter } or { adapter = adapter })
+  local nio, neotest = require("nio"), require("neotest")
+  local function adapter_of_file()
+    return vim.iter(neotest.state.adapter_ids()):find(function(id)
+      local positions = neotest.state.positions(id)
+      return positions and positions:get_key(path)
+    end)
+  end
+  nio.run(function()
+    local adapter = adapter_of_file()
+    -- A session's first run comes before Neotest has parsed the file: wait for it.
+    if not adapter and vim.iter(require("neotest.config").adapters):any(function(a) return a.is_test_file(path) end) then
+      local deadline = vim.uv.now() + 30000 -- rust-analyzer can take a while to start
+      while not adapter and vim.uv.now() < deadline do
+        nio.sleep(50)
+        nio.scheduler()
+        adapter = adapter_of_file()
+      end
+    end
+    if adapter and vim.uv.fs_stat(path) then neotest.test_workspace.parse(path, adapter) end
+    nio.scheduler()
+    neotest.run.run({ target, adapter = adapter, strategy = strategy })
+  end)
 end
 
 function M.run_file() run_target(vim.api.nvim_buf_get_name(0)) end
-function M.run_nearest() run_target() end
+function M.run_nearest(strategy) run_target(nil, strategy) end
 function M.run_directory() run_target(vim.fn.expand("%:p:h")) end
 
 function M.statusline()
@@ -383,6 +303,14 @@ function M.statusline()
   return #parts > 0 and "Tests: " .. table.concat(parts, " / ") or ""
 end
 
+local function read_source(path)
+  local file = io.open(path)
+  if not file then return "" end
+  local source = file:read("*a")
+  file:close()
+  return source
+end
+
 function M.rust_adapter()
   local adapter = require("rustaceanvim.neotest")
   local discover = adapter.discover_positions
@@ -397,23 +325,55 @@ function M.rust_adapter()
       end
     end
   end
-  local ready = {}
+  local ready, changed = {}, {}
   local method = "experimental/serverStatus"
   local handlers = (vim.lsp.config["rust-analyzer"] or {}).handlers or {}
   local status = handlers[method] or require("rustaceanvim.server_status").handler
-  vim.lsp.config("rust-analyzer", {
-    handlers = {
-      [method] = function(err, result, context, opts)
-        if result then ready[context.client_id] = result.quiescent end
-        status(err, result, context, opts)
-      end,
-    },
-  })
+  local function on_status(err, result, context, opts)
+    if result then
+      local id = context.client_id
+      if ready[id] ~= result.quiescent then changed[id] = vim.uv.hrtime() end
+      ready[id] = result.quiescent
+    end
+    status(err, result, context, opts)
+  end
+  vim.lsp.config("rust-analyzer", { handlers = { [method] = on_status } })
+  -- A server started by opening a Rust file before Neotest loaded lacks the handler, and may still be
+  -- reading the project.
+  local function watch(server)
+    if server and not changed[server.id] then
+      changed[server.id] = vim.uv.hrtime()
+      server.handlers[method] = on_status
+    end
+  end
+  -- Upstream's root runs a blocking `cargo metadata` for every directory, Rust project or not.
+  local roots = {}
   return vim.tbl_extend("force", adapter, {
     filter_dir = M.filter_dir,
+    -- Uncaptured panics land inside other tests' result lines, which then parse as skipped.
+    build_spec = function(args)
+      local spec = adapter.build_spec(args)
+      if spec and spec.command then
+        spec.command = vim.tbl_map(function(arg) return arg == "--nocapture" and "--show-output" or arg end, spec.command)
+      end
+      return spec
+    end,
+    root = function(path)
+      local project = vim.fs.root(path, { "Cargo.toml", "rust-project.json" })
+      if not project then return end
+      roots[project] = roots[project] or adapter.root(path)
+      return roots[project]
+    end,
     discover_positions = function(path)
       local nio = require("nio")
       nio.scheduler()
+      local source = read_source(path)
+      local function no_tests()
+        local file = { id = path, path = path, type = "file", name = vim.fs.basename(path), range = { 0, 0, 0, 0 } }
+        return require("neotest.types").Tree.from_list({ file }, function(position) return position.id end)
+      end
+      -- Nothing to ask rust-analyzer about: no test attribute or macro, and no documentation example.
+      if not source:lower():find("test", 1, true) and not source:find("```", 1, true) then return no_tests() end
       local server = ra.get_client_for_file(path, "experimental/runnables")
       local starting = not server or not server.initialized or ready[server.id] == false
       if not server then
@@ -423,15 +383,28 @@ function M.rust_adapter()
         vim.bo[buf].filetype = "rust"
         require("rustaceanvim.lsp").start(buf)
       end
-      local deadline = vim.uv.hrtime() + 30 * 1e9
+      -- The first start in a project builds its dependencies, which can take minutes.
+      local deadline = vim.uv.hrtime() + 300 * 1e9
       repeat
         nio.scheduler()
         server = ra.get_client_for_file(path, "experimental/runnables")
+        watch(server)
         if server and server.initialized and (not starting or ready[server.id]) then break end
         assert(vim.uv.hrtime() < deadline, "Rust test discovery timed out waiting for rust-analyzer: " .. path)
         nio.sleep(100)
       until false
-      return discover(path)
+      -- A server that just started or is reloading the project lists no tests yet, which makes upstream
+      -- raise an error: ask again until it has been settled for a while.
+      local has_tests = source:find("#%[[%w_:]*test[%](]") ~= nil
+      deadline = vim.uv.hrtime() + 30 * 1e9
+      while true do
+        local ok, tree = pcall(discover, path)
+        if ok and tree and #tree:children() > 0 then return tree end
+        nio.scheduler()
+        local settled = ready[server.id] ~= false and vim.uv.hrtime() - changed[server.id] > 5 * 1e9
+        if not has_tests or settled or vim.uv.hrtime() > deadline then return ok and tree or no_tests() end
+        nio.sleep(250)
+      end
     end,
   })
 end

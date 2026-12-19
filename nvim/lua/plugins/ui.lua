@@ -43,6 +43,8 @@ return {
       words = { enabled = false },
       notifier = { style = "minimal", top_down = false },
       picker = {
+        -- Snacks swaps the finder's task when closing; a search still loading then fails on the closed picker.
+        on_close = function(picker) picker.finder.close = picker.finder.abort end,
         sources = {
           -- bare tree: no search box (press / or i to filter), narrower
           explorer = { layout = { hidden = { "input" }, layout = { width = 30 } } },
@@ -62,6 +64,10 @@ return {
       opts.sections.lualine_z = {}
       table.insert(opts.sections.lualine_c, function() return require("taskbay").statusline() end)
       table.insert(opts.sections.lualine_c, function() return require("util.testing").statusline() end)
+      table.insert(opts.sections.lualine_c, {
+        function() return require("util.dotnet").statusline() end,
+        color = function() return require("util.dotnet").is_problem() and "DiagnosticError" or "DiagnosticWarn" end,
+      })
     end,
   },
 
@@ -86,6 +92,7 @@ return {
       spec = {
         { "<leader>a", group = "ai" },
         { "<leader>D", group = "database" },
+        { "<leader>d", group = "debug" },
         { "<leader>t", group = "tests" },
       },
     },

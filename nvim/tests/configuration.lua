@@ -1,4 +1,3 @@
--- Run: nvim --headless -u NONE -i NONE -l nvim/tests/configuration.lua
 vim.opt.rtp:prepend(vim.fn.getcwd() .. "/nvim")
 local temp = vim.fn.tempname()
 vim.fn.mkdir(temp, "p")
@@ -84,7 +83,7 @@ assert(select_program() == dap.ABORT, "A directory is not a debug target")
 local target = temp .. "/target with spaces.dll"
 vim.fn.writefile({ "fixture" }, target)
 vim.fn.input = function() return target end
-assert(dap.configurations.cs[1].program() == target, "Managed DLLs need not be executable")
+assert(dap.configurations.c[1].program() == target, "A readable file is a debug target")
 vim.fn.input = input
 vim.fn.delete(temp, "rf")
 print("PASS: clipboard provider selection, AI configuration warnings, and debugger cancellation/validation")

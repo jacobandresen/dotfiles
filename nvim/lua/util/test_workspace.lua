@@ -30,8 +30,8 @@ function M.find_tests(root)
     while true do
       local name, kind = vim.uv.fs_scandir_next(scan)
       if not name then break end
-      if kind == "directory" and filter_dir(name) then
-        local path = vim.fs.joinpath(dir, name)
+      local path = vim.fs.joinpath(dir, name)
+      if kind == "directory" and filter_dir(name, path) then
         local eligible = {}
         for _, adapter in ipairs(entry.adapters) do
           if not adapter.filter_dir or adapter.filter_dir(name, vim.fs.relpath(root, path), root) then
@@ -73,13 +73,25 @@ function M.discover(root, refresh)
   end)
 end
 
+-- A directory scan lists its files before it parses them, and results only match parsed tests: parse this
+-- one now instead of waiting for its turn. Only parsed files have a range.
+function M.parse(path, adapter)
+  local file = client:get_position(path, { adapter = adapter })
+  if file and not file:data().range then client:_update_positions(path, { adapter = adapter }) end
+end
+
 function M.directory_runs(path)
   local runs = {}
   local state = require("neotest").state
   for _, adapter in ipairs(state.adapter_ids()) do
     local tree = state.positions(adapter)
     if tree then
-      local node = tree:get_key(path) or (vim.fs.relpath(path, tree:data().path) and tree or nil)
+      -- Neotest may widen a nested project's tree to a parent folder; its adapter ID ("name:root")
+      -- keeps the project's own root.
+      local project = adapter:match(":(/.*)$")
+      local node = project and vim.fs.relpath(path, project) and tree:get_key(project)
+        or tree:get_key(path)
+        or (vim.fs.relpath(path, tree:data().path) and tree or nil)
       if node then
         for _, position in node:iter() do
           if position.type == "test" then
@@ -172,6 +184,13 @@ end
 return setmetatable(M, {
   __call = function(_, neotest_client)
     client = neotest_client
+    -- Neotest registers an open test file it has no adapter for yet under the working directory. For Rust
+    -- that races with the crate's own root, and its tests then run twice or not at all.
+    local group = client._adapter_group
+    local matching = group.adapters_matching_open_bufs
+    group.adapters_matching_open_bufs = function(...)
+      return vim.tbl_filter(function(adapter) return adapter.name ~= "rustaceanvim" end, matching(...))
+    end
     return M
   end,
 })

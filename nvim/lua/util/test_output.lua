@@ -211,6 +211,15 @@ function M.attach(opts)
   M.show(vim.tbl_extend("force", opts, { enter = true }))
 end
 
+-- Neotest writes each output chunk in its own task; concurrent async writes can land out of order,
+-- and adapters that parse the file (Rust) then report wrong results. Synchronous writes keep order.
+function M.order_writes()
+  require("nio").uv.fs_write = function(...)
+    local written, err = vim.uv.fs_write(...)
+    return err, written
+  end
+end
+
 function M.strategy(spec, context)
   local state = panel(require("nio").api.nvim_get_current_tabpage())
   spec.strategy = vim.tbl_extend("keep", spec.strategy or {}, require("neotest.config").strategies.integrated)

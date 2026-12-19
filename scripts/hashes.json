@@ -3,16 +3,6 @@
     "x86_64": "bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12",
     "arm64": "30a7b798b35426f6d3197c6b780f6f3860125c14f8cc12d10df1d43e60aee4eb"
   },
-  "pi": {
-    "Linux": {
-      "x86_64": "284c45dd28cf975a13cff6af34741dd0a0cdca6634e8bdfc0083ae7d452e86d6",
-      "arm64": "6a6bc66a6ac2750bd7ccd7f2109090463f564d447feefb10a5965f6b6aed2211"
-    },
-    "Darwin": {
-      "x86_64": "665022918678542dd7c87fe7b0da70d2a3dcd926bc6ff4cc712308f2ca313358",
-      "arm64": "717dcd38a03849e919f9dec9daa96f5ca102e15ea33d804e5db57b1d47e513bc"
-    }
-  },
   "ollama": {
     "x86_64": "1df9d6228bac5a22e420b242708c0d10e5b886db97bab99d446a41760f4e79af",
     "arm64": "0ec632480057cef6300459d1fa7dbbb3fc188b9a7d56cd0b0a72d05927d90ecc"

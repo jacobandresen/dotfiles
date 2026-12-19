@@ -10,5 +10,6 @@
     "ollama/ministral",
     "ollama/qwen3.5:9b"
   ],
-  "quietStartup": true
+  "quietStartup": true,
+  "collapseChangelog": true
 }

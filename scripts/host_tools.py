@@ -86,14 +86,17 @@ DOCKER_PROFILES = {
     "8gb": {
         "desktop": {"memoryMiB": 2048, "swapMiB": 1024, "cpus": 4, "diskSizeMiB": 32768},
         "systemd": ("2G", "3G"),
+        "slice": ("2G", "3G", "512M"),
     },
     "16gb": {
         "desktop": {"memoryMiB": 4096, "swapMiB": 1024, "cpus": 4, "diskSizeMiB": 65536},
         "systemd": ("6G", "7G"),
+        "slice": ("5G", "7G", "1G"),
     },
     "32gb": {
         "desktop": {"memoryMiB": 8192, "swapMiB": 2048, "cpus": 6, "diskSizeMiB": 131072},
         "systemd": ("12G", "13G"),
+        "slice": ("10G", "12G", "1G"),
     },
 }
 
@@ -107,9 +110,14 @@ def docker_systemd_override(profile=None):
     return f"[Service]\nMemoryHigh={high}\nMemoryMax={limit}\n"
 
 
+def docker_slice(profile=None):
+    high, limit, swap = DOCKER_PROFILES[profile or ram_profile()]["slice"]
+    return ("[Unit]\nDescription=Docker container memory budget\n\n"
+            f"[Slice]\nMemoryHigh={high}\nMemoryMax={limit}\nMemorySwapMax={swap}\n")
+
+
 def render_ollama_env(values):
     return "".join(f"{key}={value}\n" for key, value in values.items())
-
 
 
 def ollama_api():

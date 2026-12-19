@@ -1,8 +1,7 @@
--- Run from the repository root:
--- NVIM_LOG_FILE=/tmp/nvim-tests.log nvim --headless -u NONE -i NONE -l nvim/tests/performance.lua
 package.path = vim.fn.getcwd() .. "/nvim/lua/?.lua;" .. package.path
 for _, file in ipairs(vim.fn.glob("nvim/**/*.lua", false, true)) do assert(loadfile(file)) end
 
+_G.LazyVim = { format = { format = function() end } } -- wrapped by util/format.lua
 dofile("nvim/lua/config/autocmds.lua")
 
 local file = vim.fn.tempname() .. ".log"

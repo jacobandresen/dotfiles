@@ -1,4 +1,3 @@
--- Run: nvim --headless -u NONE -i NONE -l nvim/tests/playwright.lua
 -- Requires installed Neotest adapters and the TypeScript parser.
 vim.opt.rtp:prepend(vim.fn.getcwd() .. "/nvim")
 for _, plugin in ipairs({ "neotest", "nvim-nio", "plenary.nvim", "neotest-playwright", "neotest-vitest" }) do

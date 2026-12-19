@@ -1,4 +1,3 @@
--- Run: NVIM_LOG_FILE=/tmp/nvim-transforms.log nvim --headless -u NONE -i NONE -l nvim/tests/transforms.lua
 vim.opt.rtp:prepend(vim.fn.getcwd() .. "/nvim")
 local transform = vim.env.TRANSFORM_TEST_SOURCE and dofile(vim.env.TRANSFORM_TEST_SOURCE) or require("util.transform")
 local api = vim.api
