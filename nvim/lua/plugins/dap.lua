@@ -55,33 +55,32 @@ return {
       { "<F4>",   function() require("dap").run_to_cursor() end,         desc = "Run to Cursor" },
       { "<S-F4>", evaluate, desc = "Evaluate", mode = { "n", "v" } },
       { "<F5>",   function() require("dap").toggle_breakpoint() end,     desc = "Toggle Breakpoint" },
-      { "<S-F5>", function() require("dap").terminate() end,             desc = "Stop" },
+      { "<S-F5>", function() require("util.debug_app").stop() end,      desc = "Stop" },
       { "<F7>",   function() require("dap").step_into() end,             desc = "Step Into" },
       { "<S-F7>", add_watch, desc = "Add Watch" },
       { "<F8>",   function() require("dap").step_over() end,             desc = "Step Over" },
       { "<S-F8>", function() require("dap").step_out() end,              desc = "Step Out" },
       { "<S-F9>", function() require("dap").continue() end,              desc = "Start / Continue" },
 
-      -- Breakpoints
-      { "<leader>db", function() require("dap").toggle_breakpoint() end, desc = "Toggle Breakpoint" },
+      -- Browser, ASP.NET Core back end and database together; again: rebuild and restart the back end
+      { "<leader>dw", function() require("util.debug_app").start() end, desc = "Debug Web App" },
+
+      -- Breakpoints (plain toggle: F5)
       { "<leader>dB", function() require("dap").set_breakpoint(vim.fn.input("Condition: ")) end, desc = "Conditional Breakpoint" },
       { "<leader>dl", function() require("dap").set_breakpoint(nil, nil, vim.fn.input("Log: ")) end, desc = "Logpoint" },
       { "<leader>dC", function() require("dap").clear_breakpoints() end, desc = "Clear Breakpoints" },
 
-      -- Session / UI
+      -- Session / UI (evaluate: Shift-F4)
       { "<leader>dr", function() require("dap").restart() end,          desc = "Restart" },
       { "<leader>du", function() require("dapui").toggle() end,         desc = "Toggle UI" },
       { "<leader>ds", function() require("dapui").float_element("stacks", { enter = true }) end, desc = "Call Stack" },
-      { "<leader>de", evaluate, desc = "Eval", mode = { "n", "v" } },
       { "<leader>dR", function() require("dap").repl.open() end,        desc = "REPL" },
     },
     config = function()
       local dap, dapui, pick_process = require("dap"), require("dapui"), require("dap.utils").pick_process
       dapui.setup()
 
-      dap.listeners.after.event_initialized["dapui_config"] = function() dapui.open() end
-      dap.listeners.before.event_terminated["dapui_config"] = function() dapui.close() end
-      dap.listeners.before.event_exited["dapui_config"] = function() dapui.close() end
+      require("util.debug_app").setup()
 
       -- C / C++ / Rust (codelldb)
       dap.adapters.codelldb = {
@@ -105,7 +104,7 @@ return {
         args = { "--interpreter=vscode" },
       }
       dap.configurations.cs = {
-        launch_program("Launch", "coreclr", "Path to dll: ", "/bin/Debug/"),
+        require("util.debug_app").launch_project,
         { name = "Attach to process", type = "coreclr", request = "attach", processId = pick_process },
       }
 
@@ -115,6 +114,7 @@ return {
           type = "server",
           host = "localhost",
           port = "${port}",
+          options = { initialize_timeout_sec = 20 }, -- a browser's first start is slow
           executable = {
             command = "node",
             args = { mason .. "/packages/js-debug-adapter/js-debug/src/dapDebugServer.js", "${port}" },
@@ -144,6 +144,7 @@ return {
           type = "pwa-chrome",
           request = "launch",
           url = function() return vim.fn.input("URL: ", "http://localhost:3000") end,
+          runtimeExecutable = require("util.debug_app").browser,
           webRoot = "${workspaceFolder}",
           sourceMaps = true,
         },

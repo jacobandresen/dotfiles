@@ -1,4 +1,3 @@
--- Run: nvim --headless -u NONE -i NONE -l nvim/tests/test_output.lua
 vim.opt.rtp:prepend(vim.fn.getcwd() .. "/nvim")
 local api = vim.api
 local output = require("util.test_output")

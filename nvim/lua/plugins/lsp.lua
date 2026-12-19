@@ -1,4 +1,4 @@
-local low_ram = (vim.uv.get_total_memory() or 0) < 12 * 1024 ^ 3
+local low_ram = require("util.host").low_ram
 
 local function roslyn_needs_mason()
   local mason_bin = vim.fn.stdpath("data") .. "/mason/bin/roslyn-language-server"
@@ -43,6 +43,7 @@ return {
       servers = {
         -- These servers expose file-wide fix actions. ESLint and Biome only
         -- start in projects with their respective config files.
+        copilot = require("util.copilot").server, -- ghost text
         gopls = {},
         eslint = {},
         biome = {},
@@ -63,6 +64,7 @@ return {
         roslyn_ls = {
           -- Older Mason `roslyn` installs provide the same executable name.
           mason = roslyn_needs_mason(),
+          before_init = function() end, -- lspconfig's blocks on starting the server once more for its version
           settings = {
             ["csharp|inlay_hints"] = {
               csharp_enable_inlay_hints_for_implicit_object_creation = true,
@@ -105,6 +107,15 @@ return {
     },
   },
 
+  -- TypeScript: the project decides which of the two servers runs (the extra enables only one)
+  {
+    "neovim/nvim-lspconfig",
+    opts = function(_, opts)
+      local typescript = require("util.typescript")
+      opts.servers.vtsls = vim.tbl_extend("force", opts.servers.vtsls or {}, { enabled = true, root_dir = typescript.root_dir("vtsls", false) })
+      opts.servers.tsc = { enabled = true, mason = false, root_dir = typescript.root_dir("tsc", true) }
+    end,
+  },
 
   -- rustaceanvim: Rust LSP, inlay hints, macro expansion, codelldb DAP
   {
@@ -118,6 +129,9 @@ return {
     ft = { "rust" },
     config = function()
       vim.g.rustaceanvim = {
+        -- Upstream builds every test and binary target on attach just to list them in dap's menu;
+        -- <leader>dD and <leader>td build the chosen one.
+        dap = { autoload_configurations = false },
         server = {
           default_settings = {
             ["rust-analyzer"] = {

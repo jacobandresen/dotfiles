@@ -9,7 +9,6 @@ return {
       "marilari88/neotest-vitest",
       "nvim-neotest/neotest-jest",
       "thenbe/neotest-playwright",
-      "Issafalcon/neotest-dotnet",
       "mrcjkb/rustaceanvim",
       "nvim-lua/plenary.nvim",
     },
@@ -18,6 +17,7 @@ return {
       { "<leader>ts", function() require("util.testing").toggle_view() end, desc = "Test Explorer and Output" },
       { "<leader>tt", function() require("util.testing").run_file() end, desc = "Run Test File" },
       { "<leader>tr", function() require("util.testing").run_nearest() end, desc = "Run Nearest Test" },
+      { "<leader>td", function() require("util.testing").run_nearest("dap") end, desc = "Debug Nearest Test" },
       { "<leader>tT", function() require("util.testing").run_directory() end, desc = "Run Tests in This Directory" },
       { "<leader>tl", function() require("neotest").run.run_last() end, desc = "Rerun Last Test" },
       { "<leader>tS", function() require("neotest").run.stop() end, desc = "Stop Test Run" },
@@ -25,6 +25,8 @@ return {
       { "<leader>to", function() require("neotest").output.open({ enter = true, auto_close = false }) end, desc = "Test Output" },
       { "<leader>tO", function() require("neotest").output_panel.toggle() end, desc = "Toggle Test Output Panel" },
       { "<leader>tw", function() require("neotest").watch.toggle(vim.api.nvim_buf_get_name(0)) end, desc = "Watch Test File" },
+      { "]t", function() require("neotest").jump.next({ status = "failed" }) end, desc = "Next Failed Test" },
+      { "[t", function() require("neotest").jump.prev({ status = "failed" }) end, desc = "Prev Failed Test" },
     },
     opts = function()
       local testing = require("util.testing")
@@ -40,11 +42,12 @@ return {
         },
         default_strategy = require("util.test_output").strategy,
         adapters = {
-          testing.dotnet_adapter(),
+          require("util.dotnet_test"),
           python,
           testing.node_adapter("vitest"),
           testing.node_adapter("jest"),
           testing.playwright_adapter(),
+          require("util.node_test"),
           testing.rust_adapter(),
         },
         discovery = { concurrent = 2, filter_dir = testing.discovery_filter_dir },
@@ -70,6 +73,7 @@ return {
       local neotest = require("neotest")
       local testing = require("util.testing")
       testing.configure_summary()
+      require("util.test_output").order_writes()
       neotest.setup(opts)
       require("util.test_workspace").attach_neotest(neotest)
       vim.api.nvim_create_user_command("TestView", function(args)

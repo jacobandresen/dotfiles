@@ -1,17 +1,21 @@
 # Neovim Configuration
 
-A lean Neovim configuration built on LazyVim, with local FIM ghost-text
-(`minuet-ai.nvim` + Ollama, sharing pi's active model), the `pi` coding agent,
+A lean Neovim configuration built on LazyVim, with ghost text (`minuet-ai.nvim`) and
+the `pi` coding agent on a local Ollama model (Mellum),
 and [taskbay.nvim](https://github.com/jacobandresen/taskbay.nvim) for task workspaces.
 
 External binaries, language toolchains, and test suites: [DEPENDENCIES.md](DEPENDENCIES.md).
 
 ## AI & Task Workspaces (`lua/plugins/ai.lua`)
 
+- **Provider (`lua/util/copilot.lua`)**: ghost text uses Copilot's completions when signed in
+  (`:LspCopilotSignIn` in a project file), otherwise pi's active Ollama model. The agent always starts on
+  pi's own default, `mellum` (`ministral` on 8 GB hosts); `/model` in pi switches it. Copilot only reads files in Git
+  repositories, and never query results or files that usually hold secrets (`.env*`, `appsettings*.json`, keys).
 - **Inline ghost text (`minuet-ai.nvim`)**: `<A-a>` accept all, `<A-l>` line,
   `<A-w>` word, `<A-z>` *n* lines, `<A-[>` / `<A-]>` cycle, `<A-e>` dismiss.
 - **Coding agent (`pi` + `taskbay.nvim`)**: Only `pi` is available in terminal
-  splits, using its configured default model and Solarized Light theme
+  splits, with the Solarized Light theme
   (`themes/pi-solarized-light.json`); `F6` shows or hides it (hidden at startup). Tasks default to local `.tasks/*.md` files and
   stay offline until GitHub integration is toggled on (`Space a G`).
 
@@ -29,7 +33,7 @@ External binaries, language toolchains, and test suites: [DEPENDENCIES.md](DEPEN
 
 Only one left sidebar is open per tab (File Explorer `Space e`, Test Explorer
 `Space t s`, or Dadbod `Space D u`). Opening the test view discovers C#, Python,
-JS/TS (Vitest/Jest), and Rust unit tests recursively across nested subprojects,
+JS/TS (Vitest, Jest, `node:test`), and Rust unit tests recursively across nested subprojects,
 plus Playwright tests under projects with a `playwright.config.*` file.
 Unit adapters exclude `e2e`; Playwright includes it. All adapters exclude
 `integration` and `*IntegrationTests` folders. Discovery does not run tests.
@@ -49,12 +53,43 @@ stop reading output until reopened.
 | `Space t r` | Run the selected tree row (test, folder, or header), or nearest test in code |
 | `Space t t` | Run the current file and show the view |
 | `Space t T` | Run tests in the current file's directory |
+| `Space t d` | Debug the nearest test (C#, Python, Vitest, Jest, `node:test`, Rust) |
+| `]t` / `[t` | Next / previous failed test in the file |
 | `Space t l` | Rerun the last selection (including full folder selections) |
 | `Space t S` | Stop the selected running test or folder |
 | `Space t a` | Attach to the running test's live output |
 | `Space t o` | Open the selected test's output and failure details |
 | `Space t O` | Toggle the bottom output panel |
 | `Space t w` | Toggle watch mode for the current test file |
+
+In the tree, `?` lists all controls; `m` marks tests and `R` runs the marked ones.
+A folder's projects run one after another, and stopping the folder also cancels the rest.
+
+## Web Applications: TypeScript, .NET and SQL
+
+- **`Space d w` debugs the whole application** (`lua/util/debug_app.lua`): it starts the database services in
+  the compose file, builds and starts the .NET Core web project with its first `launchSettings.json` profile,
+  runs the front end's dev script and opens it in Chromium, Chrome or Edge. Breakpoints work in C# and
+  TypeScript together. Press it again to rebuild and restart only the back end; `Shift-F5` or closing the
+  browser stops everything except the database. Build errors go to the quickfix list.
+- **`Shift-F9` in a C# file** offers *Launch project*, which builds and starts the nearest program.
+- **.NET version check** (`lua/util/dotnet.lua`): opening a project that needs a newer SDK, a missing runtime or
+  the web targeting pack shows what is missing and how to install it, and the statusline keeps saying so
+  until it is fixed. It also marks target frameworks that are out of support. `:Dotnet` shows the details.
+  Only .NET Core and its successors (.NET 5 and later) are supported, not .NET Framework or its ASP.NET.
+- **Databases connect themselves** (`lua/util/project_db.lua`): `Space D u` lists the connection strings from
+  `appsettings*.json`, user secrets and `DATABASE_URL` in `.env`; a `.sql` file in a project with one
+  database runs against it: `Space D s` runs the statement at the cursor, `Space D e` the file or selection.
+
+## Debugger (`lua/plugins/dap.lua`)
+
+| Key | Action |
+| --- | --- |
+| `F5` / `Shift-F5` | Toggle breakpoint / stop |
+| `Shift-F9` / `F4` | Start or continue / run to cursor |
+| `F7` / `F8` / `Shift-F8` | Step into / over / out |
+| `Shift-F4` / `Shift-F7` | Evaluate word or selection / add watch |
+| `Space d` | Conditional breakpoints, logpoints, call stack, REPL, UI, restart |
 
 ## Databases (`lua/plugins/editor.lua`, `lua/util/db.lua`)
 
@@ -66,6 +101,7 @@ does **not** execute it. Standalone SQL buffers can also use `b:db`, `g:db`,
 | --- | --- |
 | `Space D u` | Toggle the Dadbod UI drawer (`A` add connection, `R` reload, `Esc` close) |
 | `:DBUIFindBuffer` | Assign an existing SQL buffer to a connection |
+| `Space D s` | Execute the statement at the cursor |
 | `Space D e` | Execute the whole query buffer, or selected lines in Visual mode |
 | `Space E` / `Space W` | Edit bind `:parameters` / save scratch query (buffer-local) |
 

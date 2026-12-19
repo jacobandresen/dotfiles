@@ -73,13 +73,12 @@ def replace_constant(text, key, value):
 
 def validate(text, hashes):
     keys = (
-        "PI_VERSION", "PI_SHA256", "OLLAMA_VERSION",
-        "OLLAMA_SHA256", "COMPOSE_VERSION", "COMPOSE_SHA256",
+        "OLLAMA_VERSION", "OLLAMA_SHA256", "COMPOSE_VERSION", "COMPOSE_SHA256",
     )
     missing = [key for key in keys if not re.search(rf"^{key}\s*=", text, re.MULTILINE)]
     if missing:
         raise RuntimeError(f"updated file is missing install constants: {' '.join(missing)}")
-    required = ("neovim", "pi", "ollama", "lazydocker", "compose", "font", "homebrew")
+    required = ("neovim", "ollama", "lazydocker", "compose", "font", "homebrew")
     if any(key not in hashes for key in required):
         raise RuntimeError("dependency hash file is missing required entries")
     if any(not re.fullmatch(r"[0-9a-f]{64}", digest)
@@ -107,18 +106,8 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         temporary = Path(directory)
 
-        pi_tag = latest("earendil-works/pi")
-        pi_hashes = [
-            hash_asset("earendil-works/pi", pi_tag, name, temporary)
-            for name in ("pi-linux-x64.tar.gz", "pi-linux-arm64.tar.gz",
-                         "pi-darwin-x64.tar.gz", "pi-darwin-arm64.tar.gz")
-        ]
         text = file.read_text()
         hashes = json.loads(hashes_file.read_text())
-        text = replace_constant(text, "PI_VERSION", repr(pi_tag.removeprefix("v")))
-        hashes["pi"] = {"Linux": {"x86_64": pi_hashes[0], "arm64": pi_hashes[1]},
-                        "Darwin": {"x86_64": pi_hashes[2], "arm64": pi_hashes[3]}}
-        report.append(f"pi={pi_tag} hashes={','.join(pi_hashes)}")
 
         ollama_tag = latest("ollama/ollama")
         ollama_hashes = [

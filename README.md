@@ -39,6 +39,7 @@ on first launch; other tools are listed in [nvim/DEPENDENCIES.md](nvim/DEPENDENC
 
 ```sh
 make use-model      # pull and build the host's model, configure and warm pi
+make update-pi      # update pi and its extensions (no sudo; make deps installs pi with npm)
 make verify-model   # check that pi writes and runs a C program
 make install-ollama # reapply the Ollama settings
 ```

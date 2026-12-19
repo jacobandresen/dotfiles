@@ -71,10 +71,8 @@ install-zsh:
 install-mc:
 	@$(CLI) install-link backup "$(CURDIR)/mc/ini" "$(HOME)/.config/mc/ini"
 	@mkdir -p $(HOME)/.local/share/mc/skins
-	@for skin in solarized-light; do \
-		ln -sfn $(CURDIR)/mc/skins/$$skin.ini $(HOME)/.local/share/mc/skins/$$skin.ini; \
-		echo "  ✓ ~/.local/share/mc/skins/$$skin.ini -> $(CURDIR)/mc/skins/$$skin.ini"; \
-	done
+	@ln -sfn "$(CURDIR)/mc/skins/solarized-light.ini" "$(HOME)/.local/share/mc/skins/solarized-light.ini"
+	@echo "  ✓ ~/.local/share/mc/skins/solarized-light.ini -> $(CURDIR)/mc/skins/solarized-light.ini"
 
 install-kitty:
 	@$(CLI) install-link backup "$(CURDIR)/kitty" "$(HOME)/.config/kitty"

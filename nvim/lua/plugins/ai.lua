@@ -35,18 +35,42 @@ local function ollama_endpoint()
 	return host:gsub("/+$", "") .. "/v1/completions"
 end
 
-local low_ram = (vim.uv.get_total_memory() or 0) < 12 * 1024 ^ 3
+local low_ram = require("util.host").low_ram
 
 return {
-	-- Inline AI ghost text (fill-in-the-middle) from the active local Ollama
-	-- model configured for pi (`make use-model`), so one model stays resident.
+	-- Inline AI ghost text from GitHub Copilot when signed in (util/copilot.lua), else
+	-- fill-in-the-middle from the active local Ollama model configured for pi
+	-- (`make use-model`), so one model stays resident.
 	-- Snappiness comes from: model kept hot, streaming, short context,
 	-- low max tokens, tight debounce/throttle. <A-j>/<A-k> are LazyVim's — untouched.
 	{
 		"milanglacier/minuet-ai.nvim",
+		event = "InsertEnter",
+		-- Completion loads while idle after startup: neither startup nor the first insert waits for it.
+		init = function()
+			LazyVim.on_very_lazy(function()
+				vim.defer_fn(function()
+					require("lazy").load({ plugins = { "blink.cmp", "minuet-ai.nvim" } })
+					-- Creates the providers and scans the snippets, as the first keystroke would.
+					vim.defer_fn(function() require("blink.cmp.sources.lib").get_enabled_providers("default") end, 50)
+				end, 300)
+			end)
+		end,
+		config = function(_, opts)
+			opts.provider = require("util.copilot").provider()
+			require("minuet").setup(opts)
+			-- Buffers opened before the first insert missed minuet's FileType hook.
+			local group = require("minuet.virtualtext").augroup
+			for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+				if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].filetype ~= "" then
+					vim.api.nvim_buf_call(buf, function()
+						vim.api.nvim_exec_autocmds("FileType", { group = group, pattern = vim.bo.filetype })
+					end)
+				end
+			end
+		end,
 		opts = {
 			notify = "error",
-			provider = "openai_fim_compatible",
 			n_completions = 1,
 			-- characters of code around the cursor (~600 tokens)
 			context_window = 2048,
@@ -100,12 +124,14 @@ return {
 	},
 
 	{
-		-- Task workspaces for coding agents (latest main; lazy runs its build.lua), run with pi.
+		-- Task workspaces for coding agents (latest main), run with pi on its own default, a
+		-- local Ollama model (mellum, or ministral on 8 GB hosts).
 		-- Ollama serves one request at a time (OLLAMA_NUM_PARALLEL=1, ollama/ollama.env): the agents
 		-- take turns, which is faster overall than splitting the GPU between parallel slots.
 		"jacobandresen/taskbay.nvim",
 		lazy = false,
 		dependencies = { "folke/snacks.nvim" },
+		init = function() vim.env.PI_SKIP_VERSION_CHECK = "1" end, -- as in .zshrc, for Neovim started elsewhere
 		opts = {
 			max_agents = low_ram and 1 or 3,
 			startup_agent = false,

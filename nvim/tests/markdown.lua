@@ -1,4 +1,3 @@
--- Run: nvim --headless -u NONE -i NONE -l nvim/tests/markdown.lua
 -- Requires installed render-markdown.nvim and markdown/markdown_inline parsers.
 vim.opt.rtp:prepend(vim.fn.getcwd() .. "/nvim")
 vim.opt.rtp:append(vim.fn.stdpath("data") .. "/lazy/render-markdown.nvim")

@@ -31,6 +31,7 @@ from host_tools import (
     coding_modelfile,
     coding_template_markers,
     docker_desktop_settings,
+    docker_slice,
     docker_systemd_override,
     has_model,
     ollama_api,
@@ -46,8 +47,7 @@ DOCKER_DAEMON_CONFIG = Path("/etc/docker/daemon.json")
 OLLAMA_APP = Path("/Applications/Ollama.app")
 NEOVIM_VERSION = "v0.12.7"
 NEOVIM_SHA256 = hashes.DEPENDENCY_HASHES["neovim"]
-PI_VERSION = "1.0.4"
-PI_SHA256 = hashes.DEPENDENCY_HASHES["pi"]
+PI_NODE = (22, 19)  # oldest Node that pi supports
 OLLAMA_VERSION = "v0.40.17"
 OLLAMA_SHA256 = hashes.DEPENDENCY_HASHES["ollama"]
 LAZYDOCKER_VERSION = "0.24.4"
@@ -265,27 +265,33 @@ def install_homebrew(_):
         run("/bin/bash", str(script))
 
 
-def install_pi_binary():
-    system = platform.system()
-    if system not in PI_SHA256:
-        fail(f"Unsupported Pi platform: {system}")
-    arch = architecture(PI_SHA256[system])
-    filename = f"pi-{'linux' if system == 'Linux' else 'darwin'}-{'x64' if arch == 'x86_64' else 'arm64'}.tar.gz"
-    destination = HOME / ".local/share/pi" / PI_VERSION
-    target = HOME / ".local/bin/pi"
-    with tempfile.TemporaryDirectory() as work:
-        archive = Path(work) / filename
-        release_asset("earendil-works/pi", f"v{PI_VERSION}", filename, archive, PI_SHA256[system][arch])
-        extract_verified_tar(archive, work)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if not destination.exists():
-            shutil.move(str(Path(work) / "pi"), destination)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists() and not target.is_symlink():
-        fail(f"Refusing to overwrite {target}")
-    target.unlink(missing_ok=True)
-    target.symlink_to(destination / "pi")
-    run(str(target), "--version")
+def pi_updatable():
+    """pi comes from npm in a folder this user owns, so `pi update` works without sudo."""
+    program = shutil.which("pi")
+    modules = [path for path in Path(program).resolve().parents if path.name == "node_modules"] if program else []
+    return bool(modules) and os.access(modules[-1], os.W_OK)
+
+
+def install_pi():
+    node = shutil.which("node")
+    version = run(node, "--version", capture_output=True, text=True).stdout.strip() if node else "none"
+    found = re.match(r"v(\d+)\.(\d+)", version)
+    if not found or tuple(map(int, found.groups())) < PI_NODE:
+        fail(f"pi needs Node {PI_NODE[0]}.{PI_NODE[1]} or newer (found: {version}). "
+             "Install it from https://nodejs.org/en/download and run this again")
+    link = HOME / ".local/bin/pi"  # on PATH for desktop applications too
+    if link.exists() and not link.is_symlink():
+        fail(f"Refusing to overwrite {link}")
+    prefix = Path(run("npm", "prefix", "--global", capture_output=True, text=True).stdout.strip())
+    modules = prefix / "lib/node_modules"
+    if not os.access(modules if modules.exists() else prefix, os.W_OK):
+        prefix = HOME / ".local"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.unlink(missing_ok=True)
+    run("npm", "install", "--global", "--prefix", str(prefix), "--ignore-scripts", "@earendil-works/pi-coding-agent")
+    if prefix / "bin" != link.parent:
+        link.symlink_to(prefix / "bin/pi")
+    run(str(link), "--version")
 
 
 def install_ollama_binary():
@@ -339,8 +345,8 @@ def cli_tools(_):
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.exists() and not target.is_symlink():
             target.symlink_to(shutil.which("fdfind"))
-    if not shutil.which("pi"):
-        install_pi_binary()
+    if not pi_updatable():
+        install_pi()
     if not shutil.which("ollama"):
         if platform.system() == "Darwin":
             fail("Install Ollama with: brew install --cask ollama")
@@ -425,7 +431,6 @@ def install_docker(_):
         return
     profile = ram_profile()
     override = docker_systemd_override(profile)
-    slice_unit = ROOT / "docker/slices" / f"docker-workloads-{profile}.slice"
     daemon_config = DOCKER_DAEMON_CONFIG
     settings = json.loads(daemon_config.read_text()) if daemon_config.exists() else {}
     if not isinstance(settings, dict):
@@ -441,7 +446,7 @@ def install_docker(_):
         run("sudo", "install", "-m", "644", str(staged), str(daemon_config))
     run("sudo", "mkdir", "-p", "/etc/systemd/system/docker.service.d")
     run("sudo", "tee", "/etc/systemd/system/docker.service.d/override.conf", input=override.encode(), stdout=subprocess.DEVNULL)
-    run("sudo", "cp", str(slice_unit), "/etc/systemd/system/docker-workloads.slice")
+    run("sudo", "tee", "/etc/systemd/system/docker-workloads.slice", input=docker_slice(profile).encode(), stdout=subprocess.DEVNULL)
     run("sudo", "systemctl", "daemon-reload")
     containers = run("docker", "ps", "-q", capture_output=True, text=True)
     if containers.stdout.strip():

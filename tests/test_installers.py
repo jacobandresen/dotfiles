@@ -197,6 +197,45 @@ class InstallerTests(unittest.TestCase):
         for marker in dotfiles.coding_template_markers("8gb"):
             self.assertIn(marker, ministral)
 
+    def pi_install(self, node="v26.14.0", writable=True):
+        """Runs install_pi with stub node and npm; returns the home folder."""
+        home, prefix = self.root / "home", self.root / "npm"
+        (prefix / "lib/node_modules").mkdir(parents=True)
+        (prefix / "lib/node_modules").chmod(0o755 if writable else 0o555)
+        self.executable("node", f"echo {node}\n")
+        self.executable("npm", f'''if [ "$1" = prefix ]; then echo "{prefix}"; exit; fi
+while [ "$1" != --prefix ]; do shift; done
+package="$2/lib/node_modules/@earendil-works/pi-coding-agent"
+mkdir -p "$package" "$2/bin"
+printf '#!/bin/sh\\necho 1.10.0\\n' > "$package/cli.js"
+chmod +x "$package/cli.js"
+ln -s "$package/cli.js" "$2/bin/pi"
+''')
+        path = os.pathsep.join([str(home / ".local/bin"), str(self.bin), "/usr/bin", "/bin"])
+        with patch.object(dotfiles, "HOME", home), patch.dict(os.environ, PATH=path):
+            dotfiles.install_pi()
+            self.assertTrue(dotfiles.pi_updatable())
+        return home
+
+    def test_pi_installs_into_the_npm_folder_the_user_owns(self):
+        home = self.pi_install()
+        self.assertEqual((home / ".local/bin/pi").readlink(), self.root / "npm/bin/pi")
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write everywhere")
+    def test_pi_avoids_a_system_npm_folder(self):
+        old = self.root / "home/.local/share/pi/1.0.4/pi"  # the standalone release installed before
+        old.parent.mkdir(parents=True)
+        old.write_text("")
+        link = self.root / "home/.local/bin/pi"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(old)
+        home = self.pi_install(writable=False)
+        self.assertIn(home / ".local/lib/node_modules", link.resolve().parents)
+
+    def test_pi_needs_a_recent_node(self):
+        with self.assertRaisesRegex(RuntimeError, "needs Node 22.19 or newer .found: v18.19.0"):
+            self.pi_install(node="v18.19.0")
+
     def test_dependency_updater_completes_after_writing_pins(self):
         script = self.root / "dotfiles.py"
         script.write_text((REPO / "scripts/dotfiles.py").read_text())
@@ -205,13 +244,13 @@ class InstallerTests(unittest.TestCase):
         output = io.StringIO()
         with patch.object(dotfiles.hashes, "HASHES_FILE", hashes), \
              patch.object(dotfiles.hashes.platform, "system", return_value="Linux"), \
-             patch.object(dotfiles.hashes, "latest", side_effect=["v1.6.0", "v0.40.17", "v5.6.0"]), \
+             patch.object(dotfiles.hashes, "latest", side_effect=["v0.41.0", "v5.6.0"]), \
              patch.object(dotfiles.hashes, "hash_asset", return_value="a" * 64), \
              patch.object(sys, "argv", ["hashes.py", str(script)]), \
              contextlib.redirect_stdout(output):
             dotfiles.hashes.main()
-        self.assertIn("PI_VERSION = '1.6.0'", script.read_text())
-        self.assertEqual(json.loads(hashes.read_text())["pi"]["Linux"]["x86_64"], "a" * 64)
+        self.assertIn("OLLAMA_VERSION = 'v0.41.0'", script.read_text())
+        self.assertEqual(json.loads(hashes.read_text())["ollama"]["x86_64"], "a" * 64)
         self.assertIn("dependency update complete", output.getvalue())
 
     def test_matching_ollama_profile_keeps_app_running(self):
