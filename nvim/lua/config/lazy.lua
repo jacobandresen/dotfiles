@@ -20,7 +20,7 @@ require("lazy").setup({
     { import = "plugins" },
   },
   defaults = { lazy = false, version = false },
-  install = { colorscheme = { "solarized", "habamax" } },
+  install = { colorscheme = { "tokyonight", "habamax" } },
   -- Update plugins explicitly with :Lazy update.
   change_detection = { notify = false },
   ui = { border = "rounded", backdrop = 100 },

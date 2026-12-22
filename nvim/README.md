@@ -15,8 +15,8 @@ External binaries, language toolchains, and test suites: [DEPENDENCIES.md](DEPEN
 - **Inline ghost text (`minuet-ai.nvim`)**: `<A-a>` accept all, `<A-l>` line,
   `<A-w>` word, `<A-z>` *n* lines, `<A-[>` / `<A-]>` cycle, `<A-e>` dismiss.
 - **Coding agent (`pi` + `taskbay.nvim`)**: Only `pi` is available in terminal
-  splits, with the Solarized Light theme
-  (`themes/pi-solarized-light.json`); `F6` shows or hides it (hidden at startup). Tasks default to local `.tasks/*.md` files and
+  splits, with the Tokyo Night Storm theme
+  (`themes/pi-tokyo-night-storm.json`); `F6` shows or hides it (hidden at startup). Tasks default to local `.tasks/*.md` files and
   stay offline until GitHub integration is toggled on (`Space a G`).
 
 | Key | Action |

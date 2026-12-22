@@ -1,6 +1,6 @@
 # Dotfiles
 
-Solarized Light terminal setup for Neovim, Midnight Commander, kitty and zsh, plus the
+Tokyo Night terminal setup for VS Code, Midnight Commander, kitty and zsh, plus the
 [pi](https://pi.dev) coding agent running a local European Ollama model by RAM
 profile (JetBrains Mellum 2.1 on ≥16 GB hosts; Mistral Ministral 3 3B on 8 GB hosts).
 
@@ -22,13 +22,14 @@ on first launch; other tools are listed in [nvim/DEPENDENCIES.md](nvim/DEPENDENC
 
 ## Included
 
-- **Neovim**: LazyVim with Solarized Light, LSP, inline FIM completions from
+- **Neovim**: LazyVim with its own editor theme, LSP, inline FIM completions from
   Ollama, debugging, database tools, and a matching pi terminal.
 - **[taskbay.nvim](https://github.com/jacobandresen/taskbay.nvim)**: several pi agents
   at once, each in its own worktree; `Space a w` is the hub
   ([nvim/README.md](nvim/README.md#tasks-taskbay)).
-- **Midnight Commander**: a matching Solarized Light skin; F4 opens Neovim.
-- **kitty and zsh**: JetBrainsMono Nerd Font Mono, Solarized Light, a 120×40 layout,
+- **VS Code**: Tokyo Night Storm with matching Copilot Chat request/response surfaces.
+- **Midnight Commander**: a matching Tokyo Night Storm skin; F4 opens Neovim.
+- **kitty and zsh**: JetBrainsMono Nerd Font Mono, Tokyo Night Storm, a 120×40 layout,
   a DOS-style prompt and a cat-eared `λ ~/` launcher icon.
 - **pi**: Ollama `mellum` (≥16 GB) or `ministral` (8 GB) by default; Qwen 3.5 9B
   and GitHub Copilot models remain available as alternatives.

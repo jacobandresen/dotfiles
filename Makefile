@@ -1,5 +1,5 @@
 .PHONY: install deps doctor ram-profile use-model verify-model
-.PHONY: install-nvim install-zsh install-mc install-kitty install-pi install-workflow update-pi install-ollama install-docker install-fonts
+.PHONY: install-nvim install-zsh install-mc install-kitty install-vscode install-pi install-workflow update-pi install-ollama install-docker install-fonts
 .PHONY: deps-arch deps-compose deps-debian deps-ubuntu deps-macos deps-docker-macos deps-common
 
 OS := $(shell uname -s)
@@ -8,7 +8,7 @@ CLI := $(PYTHON) "$(CURDIR)/scripts/dotfiles.py"
 DISTRO_ID := $(shell . /etc/os-release 2>/dev/null && echo $$ID)
 
 install: deps
-	@$(MAKE) install-nvim install-zsh install-mc install-kitty install-workflow
+	@$(MAKE) install-nvim install-zsh install-mc install-kitty install-vscode install-workflow
 	@$(MAKE) install-ollama
 	@$(MAKE) install-docker
 	@$(MAKE) use-model
@@ -71,14 +71,17 @@ install-zsh:
 install-mc:
 	@$(CLI) install-link backup "$(CURDIR)/mc/ini" "$(HOME)/.config/mc/ini"
 	@mkdir -p $(HOME)/.local/share/mc/skins
-	@ln -sfn "$(CURDIR)/mc/skins/solarized-light.ini" "$(HOME)/.local/share/mc/skins/solarized-light.ini"
-	@echo "  ✓ ~/.local/share/mc/skins/solarized-light.ini -> $(CURDIR)/mc/skins/solarized-light.ini"
+	@ln -sfn "$(CURDIR)/mc/skins/tokyo-night-storm.ini" "$(HOME)/.local/share/mc/skins/tokyo-night-storm.ini"
+	@echo "  ✓ ~/.local/share/mc/skins/tokyo-night-storm.ini -> $(CURDIR)/mc/skins/tokyo-night-storm.ini"
 
 install-kitty:
 	@$(CLI) install-link backup "$(CURDIR)/kitty" "$(HOME)/.config/kitty"
 	@if [ "$(OS)" = "Linux" ]; then \
 		$(CLI) install-link backup "$(CURDIR)/kitty/dos-kitty.svg" "$(HOME)/.local/share/icons/hicolor/scalable/apps/kitty.svg"; \
 	fi
+
+install-vscode:
+	@$(CLI) install-link backup "$(CURDIR)/vscode/User/settings.json" "$(HOME)/.config/Code/User/settings.json"
 
 install-pi:
 	@$(PYTHON) ./scripts/pi_config.py
