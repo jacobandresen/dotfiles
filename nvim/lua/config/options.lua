@@ -7,7 +7,6 @@ vim.g.trouble_lualine = false -- no symbol breadcrumb in the statusline
 -- no remote-plugin hosts: nothing here needs them
 for _, p in ipairs({ "python3", "node", "perl", "ruby" }) do vim.g["loaded_" .. p .. "_provider"] = 0 end
 
-opt.background = "light"
 opt.relativenumber = false
 opt.cursorline = false
 opt.signcolumn = "auto:1" -- show diagnostic and breakpoint signs when present

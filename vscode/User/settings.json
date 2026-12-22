@@ -7,12 +7,7 @@
   "sonarlint.focusOnNewCode": true,
   "chat.agent.maxRequests": 50,
   "github.copilot.enable": {
-    "*": false,
-    "plaintext": false,
-    "markdown": false,
-    "scminput": false,
-    "csharp": false,
-    "vue": false,
+    "*": false
   },
   "diffEditor.ignoreTrimWhitespace": true,
   "playwright.updateSnapshots": "no-override",
@@ -83,22 +78,16 @@
   "js/ts.updateImportsOnFileMove.enabled": "always",
   "githubPullRequests.pullBranch": "never",
   "git.suggestSmartCommit": false,
-  "playwright.env": {},
-  "editor.fontFamily": "'Hack Nerd Font Mono'",
+  "editor.fontFamily": "'JetBrainsMono Nerd Font Mono'",
   "editor.fontSize": 13,
   "editor.lineHeight": 1.6,
   "editor.fontLigatures": false,
-  "terminal.integrated.fontFamily": "'Hack Nerd Font Mono'",
-  "debug.console.fontFamily": "'Hack Nerd Font Mono'",
-  "chat.editor.fontFamily": "'Hack Nerd Font Mono'",
-  "scm.inputFontFamily": "'Hack Nerd Font Mono'",
-  "vscode_custom_css.imports": [
-    "file://${userHome}/.config/Code/User/workbench.css",
-  ],
-  "vscode_custom_css.policy": true,
+  "terminal.integrated.fontFamily": "'JetBrainsMono Nerd Font Mono'",
+  "debug.console.fontFamily": "'JetBrainsMono Nerd Font Mono'",
+  "chat.editor.fontFamily": "'JetBrainsMono Nerd Font Mono'",
+  "scm.inputFontFamily": "'JetBrainsMono Nerd Font Mono'",
   "makefile.configureOnOpen": true,
   "chat.agent.sandbox.enabled": "off",
-  "azureResourceGroups.selectedSubscriptions": [],
   "azureFunctions.showProjectWarning": false,
   "pgsql.serverGroups": [
     {
@@ -111,25 +100,6 @@
   "playwright.pickLocatorCopyToClipboard": false,
   "playwright.reuseBrowser": true,
   "window.density.layout": "compact",
-  "chat.agent.thinking.phrases": {
-
-    "mode": "append",
-    "phrases": [
-      "Tweaking your flexikitchen order . You just became a vegetarian",
-      "Pretending that I am a superintelligence",
-      "Ordering a pizza delivery in your name to be delivered to Gregers in the office tomorrow",
-      "was that file important?",
-      "Letting Zuke in",
-      "Killing a cow for Jensen's jacket",
-      "Wasting water",
-      "Polluting air",
-      "Melting ice caps",
-      "Approaching singularity",
-      "Hallucinating on your account",
-      "Uploading your files to NSA",
-      "Making a payment to NVidia",
-    ]
-  },
   "explorer.confirmDelete": false,
   "security.promptForLocalFileProtocolHandling": false,
 }

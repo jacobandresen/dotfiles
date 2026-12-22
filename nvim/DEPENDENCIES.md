@@ -26,7 +26,7 @@ are documented in [README.md](README.md).
 - **Chromium**, Chrome or Edge — debugging web front ends
 - **Docker** *(optional)* — `Space d w` starts the database services of a project's compose file
 - **Python**: `python3` (+ `pytest` or `unittest` in project virtualenvs for Neotest)
-- **Node.js**: runs Mason's `js-debug-adapter` and project-local `vitest` / `jest` binaries (never falls back to `npx` downloads)
+- **Node.js**: runs Mason's `js-debug-adapter` and project-local `vitest` / `jest` binaries (never falls back to `npx` downloads); `node:test` needs Node 22+
 - **Databases**: `sqlite3`, `psql`, `mysql` or `sqlcmd` client binaries as needed by Dadbod
 - **Helm** *(optional)*: `yaml-language-server` if YAML validation inside `helm_ls` is needed
 
@@ -43,15 +43,6 @@ are documented in [README.md](README.md).
   `csharpier`, plus LazyVim's `stylua` and `shfmt` (Python formatting uses `ruff`).
 
 ## Test Adapters (`lua/plugins/testing.lua`)
-
-| Language | Adapter | External tools |
-| --- | --- | --- |
-| C# | `lua/util/dotnet_test.lua` | .NET SDK; xUnit, NUnit or MSTest |
-| Python | `nvim-neotest/neotest-python` | Python and pytest or unittest; virtual environments are detected |
-| JavaScript / TypeScript | `marilari88/neotest-vitest`, `nvim-neotest/neotest-jest` | Node and the project's installed Vitest/Jest |
-| Node's `node:test` | `lua/util/node_test.lua` | Node 22 or later |
-| Playwright | `thenbe/neotest-playwright` | Node and the project's installed `@playwright/test` |
-| Rust | `mrcjkb/rustaceanvim` | Cargo, rustc and rust-analyzer |
 
 - Project dependencies must already be installed; nothing is downloaded through `npx`.
 - JS/TS roots follow the closest runner configuration, including a parent monorepo's.

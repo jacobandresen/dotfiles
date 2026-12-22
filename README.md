@@ -26,13 +26,11 @@ on first launch; other tools are listed in [nvim/DEPENDENCIES.md](nvim/DEPENDENC
   Ollama, debugging, database tools, and a matching pi terminal.
 - **[taskbay.nvim](https://github.com/jacobandresen/taskbay.nvim)**: several pi agents
   at once, each in its own worktree; `Space a w` is the hub
-  ([nvim/README.md](nvim/README.md#tasks-taskbay)).
-- **VS Code**: Tokyo Night Storm with matching Copilot Chat request/response surfaces.
-- **Midnight Commander**: a matching Tokyo Night Storm skin; F4 opens Neovim.
-- **kitty and zsh**: JetBrainsMono Nerd Font Mono, Tokyo Night Storm, a 120×40 layout,
-  a DOS-style prompt and a cat-eared `λ ~/` launcher icon.
-- **pi**: Ollama `mellum` (≥16 GB) or `ministral` (8 GB) by default; Qwen 3.5 9B
-  and GitHub Copilot models remain available as alternatives.
+  ([nvim/README.md](nvim/README.md)).
+- **VS Code, Midnight Commander, kitty and zsh**: Tokyo Night Storm throughout; F4 in
+  Midnight Commander opens Neovim.
+- **pi**: the local model by default ([ollama/MODEL.md](ollama/MODEL.md)); Qwen 3.5 9B
+  and GitHub Copilot models remain available.
 - **git-pi**: `git-pi start <issue>` starts pi in a fresh worktree from any
   terminal; `git-pi list` and `git-pi diff` show what's running and what changed.
 

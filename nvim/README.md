@@ -43,10 +43,6 @@ executable, independently of Neovim's working directory.
 Project headers and directory rows are runnable (`r` / `Space t r`) and
 cancellable (`u` / `Space t S`).
 
-Output panels and their selections are independent per tab. Live updates are
-coalesced over 100 ms, unchanged content is not rewritten, and closed panels
-stop reading output until reopened.
-
 | Key | Action |
 | --- | --- |
 | `Space t s` / `:TestView` | Toggle the test tree and output panel |
@@ -107,12 +103,8 @@ does **not** execute it. Standalone SQL buffers can also use `b:db`, `g:db`,
 
 ## Markdown Rendering (`lua/util/markdown.lua`)
 
-`Space u m` toggles rendering for the current Markdown buffer. Updates are
-debounced by 150 ms; rendering adds no gutter signs or external LaTeX conversion
-processes. Normal files and `nofile` previews are supported. At attachment,
-buffers over 1 MiB or 10,000 lines stay unrendered, including unsaved buffers.
-Both Markdown parsers must load successfully; otherwise a warning explains
-how to install them with `:TSInstall markdown markdown_inline`.
+`Space u m` toggles rendering for the current buffer. Buffers over 1 MiB or 10,000 lines
+stay unrendered. Missing parsers: `:TSInstall markdown markdown_inline`.
 
 ## Text Transforms & Extra Shortcuts (`lua/config/keymaps.lua`)
 
@@ -124,14 +116,7 @@ how to install them with `:TSInstall markdown markdown_inline`.
 | `Space g d` | Lazydocker |
 | `Space r c` / `Space d D` | Cargo Clippy / Rust debuggables (`rust` buffers) |
 
-## Runtime Safeguards
+## Clipboard
 
-- Debugger executable/DLL prompts abort on cancellation or unreadable files.
-- Unreadable or invalid pi settings produce a one-time warning before inline
-  completion falls back to `mellum`. A valid non-Ollama provider keeps that
-  local fallback without a warning.
-- Clipboard integration uses Neovim's provider detection and preserves explicit
-  `g:clipboard` settings. Desktop providers enable `unnamedplus`; detected OSC 52
-  support keeps copying explicit (`"+y`) and ordinary pastes local, avoiding
-  automatic terminal clipboard-read requests. Use the terminal's paste shortcut
-  for its clipboard. Without a provider, normal registers remain available.
+Desktop clipboards sync with every yank and paste. Over OSC 52 (such as SSH), copy with
+`"+y` and paste with the terminal's shortcut.

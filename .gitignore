@@ -1,13 +1,14 @@
 # Dependencies are installed, never committed
 node_modules/
 
-# Legacy pi runtime data from before ~/.pi became a real directory: tokens and
-# per-machine state, not config
-pi/agent/sessions/
-pi/agent/settings.json
-pi/agent/auth.json
-pi/agent/trust.json
-pi/agent/models-store.json
+# pi: only the config is tracked, never tokens, sessions or managed installs
+pi/agent/*
+!pi/agent/AGENTS.md
+!pi/agent/models.json
+!pi/agent/settings.json.template
+
+# Go toolchain telemetry
+/go/
 
 # Neovim: plugin lockfile, machine-local overrides (.local/db.lua) and logs
 nvim/lazy-lock.json

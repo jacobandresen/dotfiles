@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Load and update pinned dependency hashes."""
 
+import hashlib
 import json
 from pathlib import Path
 import platform
@@ -30,8 +31,6 @@ def latest(repo):
 
 
 def sha256(path):
-    import hashlib
-
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):

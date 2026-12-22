@@ -4,7 +4,6 @@
 import argparse
 from contextlib import closing
 import getpass
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -70,11 +69,7 @@ def download_verified(url, path, sha256):
         urllib.request.urlretrieve(url, path)
     except OSError as exc:
         fail(f"Download failed: {exc}")
-    with path.open("rb") as stream:
-        digest = hashlib.sha256()
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    if digest.hexdigest() != sha256:
+    if hashes.sha256(path) != sha256:
         path.unlink()
         fail(f"SHA-256 mismatch for {url}")
 
