@@ -468,7 +468,7 @@ def show_profile(_):
 
 def doctor(_):
     commands = ("git", "curl", "python3", "zsh", "rg", "fd", "jq", "make", "cc", "pkg-config",
-                "node", "npm", "unzip", "tar", "base64", "kitty", "mc", "pi", "ollama", "lazydocker")
+                "node", "npm", "unzip", "tar", "base64", "kitty", "mc", "pi", "ollama", "lazydocker", "fennel")
     missing = False
     for command in commands:
         found = shutil.which(command) is not None

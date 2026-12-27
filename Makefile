@@ -29,7 +29,7 @@ endif
 
 deps-macos:
 	@$(CLI) install-homebrew
-	brew install git neovim lazydocker lazygit luarocks ripgrep fd jq make pkgconf node python zsh midnight-commander coreutils
+	brew install git neovim lazydocker lazygit luarocks fennel ripgrep fd jq make pkgconf node python zsh midnight-commander coreutils
 	brew install --cask ollama kitty font-jetbrains-mono-nerd-font
 	npm install --global --allow-scripts=tree-sitter-cli tree-sitter-cli
 	@$(MAKE) deps-common
@@ -47,13 +47,13 @@ deps-common:
 	@$(CLI) install-cli-tools
 
 deps-arch:
-	sudo pacman -Syu --needed git neovim curl python zsh ripgrep fd jq base-devel pkgconf nodejs npm unzip fontconfig kitty mc lazydocker lazygit luarocks docker docker-compose zstd wl-clipboard xclip
+	sudo pacman -Syu --needed git neovim curl python zsh ripgrep fd jq base-devel pkgconf nodejs npm unzip fontconfig kitty mc lazydocker lazygit luarocks fennel docker docker-compose zstd wl-clipboard xclip
 	sudo npm install --global --allow-scripts=tree-sitter-cli tree-sitter-cli
 	@$(MAKE) deps-common
 
 deps-ubuntu deps-debian:
 	sudo apt-get update
-	sudo apt-get install -y git curl python3 zsh ripgrep fd-find jq build-essential pkg-config nodejs npm unzip fontconfig kitty mc docker.io zstd lazygit luarocks wl-clipboard xclip
+	sudo apt-get install -y git curl python3 zsh ripgrep fd-find jq build-essential pkg-config nodejs npm unzip fontconfig kitty mc docker.io zstd lazygit luarocks fennel wl-clipboard xclip
 	sudo npm install --global --allow-scripts=tree-sitter-cli tree-sitter-cli
 	@$(CLI) install-neovim
 	@$(MAKE) --no-print-directory deps-compose
