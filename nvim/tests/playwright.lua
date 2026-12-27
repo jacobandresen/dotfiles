@@ -56,7 +56,7 @@ require("neotest.config").setup({
 local nio = require("nio")
 local finished, failure
 nio.run(function()
-  local paths = require("util.test_workspace").find_tests(temp)
+  local paths = testing.find_tests(temp)
   table.sort(paths)
   local expected = { first .. "/e2e/example.spec.ts", first .. "/unit.test.ts", second .. "/e2e/example.spec.ts" }
   table.sort(expected)

@@ -12,19 +12,15 @@ return {
       "mrcjkb/rustaceanvim",
       "nvim-lua/plenary.nvim",
     },
-    cmd = "TestView",
     keys = {
-      { "<leader>ts", function() require("util.testing").toggle_view() end, desc = "Test Explorer and Output" },
-      { "<leader>tt", function() require("util.testing").run_file() end, desc = "Run Test File" },
-      { "<leader>tr", function() require("util.testing").run_nearest() end, desc = "Run Nearest Test" },
-      { "<leader>td", function() require("util.testing").run_nearest("dap") end, desc = "Debug Nearest Test" },
-      { "<leader>tT", function() require("util.testing").run_directory() end, desc = "Run Tests in This Directory" },
+      { "<leader>ts", function() require("util.testing").toggle_summary() end, desc = "Toggle Test Summary" },
+      { "<leader>tr", function() require("util.testing").run() end, desc = "Run Nearest Test" },
+      { "<leader>tt", function() require("util.testing").run(vim.api.nvim_buf_get_name(0)) end, desc = "Run Test File" },
       { "<leader>tl", function() require("neotest").run.run_last() end, desc = "Rerun Last Test" },
-      { "<leader>tS", function() require("neotest").run.stop() end, desc = "Stop Test Run" },
-      { "<leader>ta", function() require("neotest").run.attach() end, desc = "Attach to Running Test" },
-      { "<leader>to", function() require("neotest").output.open({ enter = true, auto_close = false }) end, desc = "Test Output" },
+      { "<leader>td", function() require("util.testing").run(nil, "dap") end, desc = "Debug Nearest Test" },
+      { "<leader>tS", function() require("util.testing").stop() end, desc = "Stop Test Run" },
+      { "<leader>to", function() require("util.testing").output() end, desc = "Test Output" },
       { "<leader>tO", function() require("neotest").output_panel.toggle() end, desc = "Toggle Test Output Panel" },
-      { "<leader>tw", function() require("neotest").watch.toggle(vim.api.nvim_buf_get_name(0)) end, desc = "Watch Test File" },
       { "]t", function() require("neotest").jump.next({ status = "failed" }) end, desc = "Next Failed Test" },
       { "[t", function() require("neotest").jump.prev({ status = "failed" }) end, desc = "Prev Failed Test" },
     },
@@ -37,10 +33,8 @@ return {
       python.filter_dir = testing.filter_dir
       return {
         consumers = {
-          test_output = require("util.test_output"),
-          test_workspace = require("util.test_workspace"),
+          workspace = testing.consumer,
         },
-        default_strategy = require("util.test_output").strategy,
         adapters = {
           require("util.dotnet_test"),
           python,
@@ -58,31 +52,23 @@ return {
           mappings = {
             run = { "r", "<leader>tr" },
             stop = { "u", "<leader>tS" },
-            attach = { "a", "<leader>ta" },
             output = { "o", "<leader>to" },
           },
         },
-        output_panel = { enabled = false },
+        output = { enabled = true, open_on_run = false },
+        output_panel = { enabled = true, open = "botright split | resize 12" },
         floating = { border = "rounded", max_width = 0.85, max_height = 0.75 },
         status = { signs = true, virtual_text = false },
-        output = { open_on_run = false },
         quickfix = { open = false },
       }
     end,
     config = function(_, opts)
-      local neotest = require("neotest")
-      local testing = require("util.testing")
-      testing.configure_summary()
-      require("util.test_output").order_writes()
-      neotest.setup(opts)
-      require("util.test_workspace").attach_neotest(neotest)
-      vim.api.nvim_create_user_command("TestView", function(args)
-        if args.args ~= "" or args.bang then
-          testing.open_view(args.args ~= "" and vim.fn.expand(args.args) or nil, args.bang)
-        else
-          testing.toggle_view()
-        end
-      end, { nargs = "?", complete = "dir", bang = true })
+      -- Keep output chunks ordered so line-based adapters (Rust) never parse interleaved writes.
+      require("nio").uv.fs_write = function(...)
+        local written, err = vim.uv.fs_write(...)
+        return err, written
+      end
+      require("neotest").setup(opts)
     end,
   },
 }

@@ -5,7 +5,7 @@ local extensions = { js = true, mjs = true, cjs = true, ts = true, mts = true, c
 
 function M.filter_dir(...) return require("util.testing").filter_dir(...) end
 
-function M.root(path) return vim.fs.root(path, { "package.json", ".git" }) end
+function M.root(path) return vim.fs.root(path, "package.json") end
 
 function M.is_test_file(path)
 	if not path or not extensions[path:match("%.([^./]+)$") or ""] then

@@ -13,6 +13,7 @@ from unittest.mock import patch
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 import dotfiles
+import host_tools
 
 
 class InstallerTests(unittest.TestCase):
@@ -125,10 +126,11 @@ class InstallerTests(unittest.TestCase):
         args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
              patch.object(dotfiles, "ram_profile", return_value="16gb"), \
+             patch.object(host_tools, "gpu_vram_mib", return_value=None), \
              patch.object(dotfiles, "api_ready", return_value=True), \
              patch.object(dotfiles, "has_model", return_value=True), \
              patch.object(dotfiles, "api_json", side_effect=lambda path, *_args, **_kw:
-                          {"template": "... " + "".join(dotfiles.coding_template_markers("16gb"))} if path == "/api/show"
+                          {"template": "... " + "".join(dotfiles.coding_template_markers("16gb", vram_mib=None))} if path == "/api/show"
                           else {"done": True, "done_reason": "load"}) as api, \
              patch.object(dotfiles, "run") as command, \
              patch.object(dotfiles.pi_config, "main") as install, contextlib.redirect_stdout(io.StringIO()):
@@ -145,6 +147,7 @@ class InstallerTests(unittest.TestCase):
         args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
              patch.object(dotfiles, "ram_profile", return_value="16gb"), \
+             patch.object(host_tools, "gpu_vram_mib", return_value=12288), \
              patch.object(dotfiles, "api_ready", return_value=True), \
              patch.object(dotfiles, "has_model", return_value=False), \
              patch.object(dotfiles, "api_json", return_value={}), \
@@ -152,9 +155,14 @@ class InstallerTests(unittest.TestCase):
              patch.object(dotfiles.pi_config, "main"), contextlib.redirect_stdout(io.StringIO()):
             dotfiles.use_model(args)
         self.assertEqual([call.args for call in command.call_args_list], [
-            ("ollama", "pull", dotfiles.coding_base_model("16gb")),
-            ("ollama", "create", "mellum", "-f", str(dotfiles.coding_modelfile("16gb"))),
+            ("ollama", "pull", dotfiles.coding_base_model("16gb", vram_mib=12288)),
+            ("ollama", "create", "mellum", "-f", str(dotfiles.coding_modelfile("16gb", vram_mib=12288))),
         ])
+
+    def test_use_model_selects_ministral_on_16gb_host_with_6gb_vram(self):
+        self.assertEqual(dotfiles.coding_model("16gb", vram_mib=6144), "ministral")
+        self.assertEqual(dotfiles.coding_model("16gb", vram_mib=12288), "mellum")
+        self.assertEqual(dotfiles.coding_model("16gb", vram_mib=None), "mellum")
 
     def test_use_model_builds_ministral_on_8gb_hosts(self):
         args = dotfiles.argparse.Namespace(dry_run=False)
@@ -175,6 +183,7 @@ class InstallerTests(unittest.TestCase):
         args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
              patch.object(dotfiles, "ram_profile", return_value="16gb"), \
+             patch.object(host_tools, "gpu_vram_mib", return_value=12288), \
              patch.object(dotfiles, "api_ready", return_value=True), \
              patch.object(dotfiles, "has_model", return_value=True), \
              patch.object(dotfiles, "api_json", side_effect=lambda path, *_args, **_kw:
@@ -183,13 +192,14 @@ class InstallerTests(unittest.TestCase):
              patch.object(dotfiles.pi_config, "main"), contextlib.redirect_stdout(io.StringIO()):
             dotfiles.use_model(args)
         self.assertEqual([call.args for call in command.call_args_list],
-                         [("ollama", "create", "mellum", "-f", str(dotfiles.coding_modelfile("16gb")))],
+                         [("ollama", "create", "mellum", "-f", str(dotfiles.coding_modelfile("16gb", vram_mib=12288)))],
                          "An old template that ignores think: false must be replaced")
 
     def test_modelfiles_match_host_profiles(self):
-        mellum = dotfiles.coding_modelfile("16gb").read_text()
-        self.assertIn("FROM " + dotfiles.coding_base_model("16gb"), mellum)
-        for marker in dotfiles.coding_template_markers("16gb"):
+        mellum = dotfiles.coding_modelfile("32gb", vram_mib=16384).read_text()
+        self.assertIn("FROM " + dotfiles.coding_base_model("32gb", vram_mib=16384), mellum)
+        self.assertIn("PARAMETER use_mmap false", mellum)
+        for marker in dotfiles.coding_template_markers("32gb", vram_mib=16384):
             self.assertIn(marker, mellum)
         ministral = dotfiles.coding_modelfile("8gb").read_text()
         self.assertIn("FROM " + dotfiles.coding_base_model("8gb"), ministral)
@@ -289,7 +299,10 @@ ln -s "$package/cli.js" "$2/bin/pi"
             dotfiles.install_ollama(None)
         env_call = next(call for call in command.call_args_list
                         if call.args == ("sudo", "tee", "/etc/ollama/dotfiles.env"))
-        self.assertIn(b"OLLAMA_CONTEXT_LENGTH=32768\n", env_call.kwargs["input"])
+        self.assertIn(b"OLLAMA_CONTEXT_LENGTH=16384\n", env_call.kwargs["input"])
+        override_call = next(call for call in command.call_args_list
+                             if call.args == ("sudo", "tee", "/etc/systemd/system/ollama.service.d/override.conf"))
+        self.assertIn(b"MemoryHigh=9G\nMemorySwapMax=1G\n", override_call.kwargs["input"])
         service = next(call.kwargs["input"] for call in command.call_args_list
                        if call.args == ("sudo", "tee", "/etc/systemd/system/ollama-warm-model.service"))
         self.assertIn(b"User=tester", service)

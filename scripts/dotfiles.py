@@ -32,10 +32,12 @@ from host_tools import (
     docker_desktop_settings,
     docker_slice,
     docker_systemd_override,
+    gpu_vram_mib,
     has_model,
     ollama_api,
     ollama_context_length,
     ollama_env_values,
+    ollama_systemd_override,
     ram_profile,
     render_ollama_env,
     run,
@@ -396,17 +398,18 @@ def install_ollama(_):
     if platform.system() != "Linux":
         print(f"  ⚠ skipping Ollama tuning (unsupported OS: {platform.system()})")
         return
-    override = ROOT / "ollama/ollama.service.d/override.conf"
+    profile = ram_profile()
+    override = ollama_systemd_override(profile)
     service = (ROOT / "ollama/ollama-warm-model.service").read_text()
     service = service.replace("__USER__", getpass.getuser()).replace("__REPO_DIR__", str(ROOT))
-    env_text = render_ollama_env(ollama_env_values(ROOT, ram_profile()))
+    env_text = render_ollama_env(ollama_env_values(ROOT, profile))
     sysctl = ROOT / "ollama/ollama.sysctl"
     run("sudo", "cp", str(sysctl), "/etc/sysctl.d/60-ollama.conf")
     run("sudo", "sysctl", "-p", "/etc/sysctl.d/60-ollama.conf")
     run("sudo", "install", "-d", "-m", "755", "/etc/ollama")
     run("sudo", "tee", "/etc/ollama/dotfiles.env", input=env_text.encode(), stdout=subprocess.DEVNULL)
     run("sudo", "mkdir", "-p", "/etc/systemd/system/ollama.service.d")
-    run("sudo", "cp", str(override), "/etc/systemd/system/ollama.service.d/override.conf")
+    run("sudo", "tee", "/etc/systemd/system/ollama.service.d/override.conf", input=override.encode(), stdout=subprocess.DEVNULL)
     run("sudo", "tee", "/etc/systemd/system/ollama-warm-model.service", input=service.encode(), stdout=subprocess.DEVNULL)
     run("sudo", "systemctl", "daemon-reload")
     run("sudo", "systemctl", "restart", "ollama")
@@ -453,7 +456,9 @@ def install_docker(_):
 
 def show_profile(_):
     profile = ram_profile()
-    print(f"RAM profile:    {profile}\nCoding model:   {coding_model(profile)}\nContext length: {ollama_context_length(profile)}")
+    vram = gpu_vram_mib()
+    vram_line = f"\nGPU VRAM:       {vram} MiB" if vram is not None else ""
+    print(f"RAM profile:    {profile}{vram_line}\nCoding model:   {coding_model(profile, vram_mib=vram)}\nContext length: {ollama_context_length(profile)}")
     if platform.system() == "Darwin":
         vm = docker_desktop_settings(profile)
         print(f"Ollama config:  ollama/ollama.env\nDocker config:  {vm['memoryMiB']} MiB VM / {vm['cpus']} CPUs")
@@ -578,7 +583,7 @@ def verify_model(args):
                 continue
         work = Path(tempfile.mkdtemp())
         with (work / "pi.log").open("w") as log:
-            run("pi", "-p", "--provider", "ollama", "--model", model, "--no-session", "-nc", prompt,
+            run("pi", "-p", "--no-mcp", "--provider", "ollama", "--model", model, "--no-session", "-nc", prompt,
                 cwd=work, stdout=log, stderr=subprocess.STDOUT, check=False)
         source = next((p for p in sorted(work.glob("*.c")) if p.stat().st_size), None)
         wrote = source is not None

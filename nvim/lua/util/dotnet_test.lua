@@ -148,10 +148,10 @@ end
 
 -- Runs the tests with a host that waits for a debugger, and attaches to it. VSTest prints the process ID;
 -- Microsoft.Testing.Platform hides it. The host pauses once attached, which is none of the user's breakpoints.
-local function debug_strategy(spec, context)
-  spec.strategy = {}
+local function debug_strategy(spec)
+  spec.strategy = vim.tbl_extend("keep", spec.strategy or {}, require("neotest.config").strategies.integrated)
   local nio = require("nio")
-  local process = require("util.test_output").strategy(spec, context)
+  local process = require("neotest.client.strategies.integrated")(spec)
   if spec.context.program then
     nio.run(function()
       local pid
@@ -262,7 +262,7 @@ function M.results(spec, process, tree)
   if trx ~= "" then return M.parse(trx, tree) end
   -- No report: the project did not build, or nothing matched.
   local output = project.read(process.output)
-  local errors = require("util.debug_app").build_errors(output)
+  local errors = project.dotnet_errors(output)
   if #errors > 0 then vim.fn.setqflist({}, " ", { title = "dotnet test", items = errors }) end
   return { [tree:data().id] = {
     status = "failed",

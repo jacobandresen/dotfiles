@@ -1,122 +1,98 @@
 # Neovim Configuration
 
-A lean Neovim configuration built on LazyVim, with ghost text (`minuet-ai.nvim`) and
-the `pi` coding agent on a local Ollama model (Mellum),
-and [taskbay.nvim](https://github.com/jacobandresen/taskbay.nvim) for task workspaces.
-
-External binaries, language toolchains, and test suites: [DEPENDENCIES.md](DEPENDENCIES.md).
+A lean Neovim configuration built on LazyVim with native Neovim 0.12 inline ghost text,
+the `pi` coding agent via [taskbay.nvim](https://github.com/jacobandresen/taskbay.nvim),
+unified `<leader>d` debugging, Neotest, and Dadbod SQL tools.
 
 ## AI & Task Workspaces (`lua/plugins/ai.lua`)
 
-- **Provider (`lua/util/copilot.lua`)**: ghost text uses Copilot's completions when signed in
-  (`:LspCopilotSignIn` in a project file), otherwise pi's active Ollama model. The agent always starts on
-  pi's own default, `mellum` (`ministral` on 8 GB hosts); `/model` in pi switches it. Copilot only reads files in Git
-  repositories, and never query results or files that usually hold secrets (`.env*`, `appsettings*.json`, keys).
-- **Inline ghost text (`minuet-ai.nvim`)**: `<A-a>` accept all, `<A-l>` line,
-  `<A-w>` word, `<A-z>` *n* lines, `<A-[>` / `<A-]>` cycle, `<A-e>` dismiss.
-- **Coding agent (`pi` + `taskbay.nvim`)**: Only `pi` is available in terminal
-  splits, with the Tokyo Night Storm theme
-  (`themes/pi-tokyo-night-storm.json`); `F6` shows or hides it (hidden at startup). Tasks default to local `.tasks/*.md` files and
-  stay offline until GitHub integration is toggled on (`Space a G`).
+- **Inline ghost text (`vim.lsp.inline_completion`)**: uses Neovim 0.12's built-in inline
+  completion with GitHub Copilot when installed (`:MasonInstall copilot-language-server`) and
+  signed in (`:LspCopilotSignIn` in a Git project file), keeping local Ollama's single slot
+  100% dedicated to `pi`. Copilot never attaches outside Git repositories, to query results,
+  or to secret files (`.env*`, `appsettings*.json`, keys).
+  Keys: `<A-a>` accept all, `<A-l>` line, `<A-w>` word, `<A-[>` / `<A-]>` cycle, `<A-e>` dismiss, `Space u g` toggle.
+- **Coding agent (`pi` + `taskbay.nvim`)**: started with `--no-mcp` and the Tokyo Night Storm
+  theme (`themes/pi-tokyo-night-storm.json`); `F6` or `Space a p` shows/hides the current tab's
+  `pi`. Tasks live offline in `.tasks/*.md` until GitHub integration is toggled on (`Space a G`).
 
 | Key | Action |
 | --- | --- |
-| `Space a w` | Task panel (`Enter` open/start, `d` diff, `m` finish, `?` keys) |
-| `Space a n` | Write a new task (`:write` creates it in `.tasks/`) |
+| `Space a w` / `Space a n` | Task panel / write a new task in `.tasks/` |
 | `Space a p` / `F6` | Start, show or hide the current tab's `pi` |
-| `Space a v` / `Space a s` / `Space a r` | Task text / send file or selection / reviewer request |
+| `Space a v` / `Space a s` | Task text / send file or selection |
 | `Space g D` | Changed files of the current task |
-| `Space a G` | Toggle GitHub integration |
-| `Space a q` | Stop agents and quit |
+| `Space a G` / `Space a q` | Toggle GitHub integration / stop agents and quit |
 
-## Test Explorer (`lua/plugins/testing.lua`)
+## Testing (`lua/plugins/testing.lua`, `lua/util/testing.lua`)
 
-Only one left sidebar is open per tab (File Explorer `Space e`, Test Explorer
-`Space t s`, or Dadbod `Space D u`). Opening the test view discovers C#, Python,
-JS/TS (Vitest, Jest, `node:test`), and Rust unit tests recursively across nested subprojects,
-plus Playwright tests under projects with a `playwright.config.*` file.
-Unit adapters exclude `e2e`; Playwright includes it. All adapters exclude
-`integration` and `*IntegrationTests` folders. Discovery does not run tests.
-Playwright uses the selected test's nearest config and local (or workspace-hoisted)
-executable, independently of Neovim's working directory.
-`:TestView [dir]` opens a workspace; `:TestView! [dir]` rescans it.
-Project headers and directory rows are runnable (`r` / `Space t r`) and
-cancellable (`u` / `Space t S`).
+Only one left sidebar is open per tab (File Explorer `Space e`, Test Summary `Space t s`,
+or Dadbod `Space D u`). Discovers C# (`dotnet test` TRX), Python (`pytest`/`unittest`),
+JS/TS (Vitest, Jest, `node:test`, Playwright), and Rust (`rustaceanvim`) across nested
+subprojects, excluding `integration` / `*IntegrationTests` folders (`e2e` runs under Playwright only).
 
 | Key | Action |
 | --- | --- |
-| `Space t s` / `:TestView` | Toggle the test tree and output panel |
-| `Space t r` | Run the selected tree row (test, folder, or header), or nearest test in code |
-| `Space t t` | Run the current file and show the view |
-| `Space t T` | Run tests in the current file's directory |
-| `Space t d` | Debug the nearest test (C#, Python, Vitest, Jest, `node:test`, Rust) |
-| `]t` / `[t` | Next / previous failed test in the file |
-| `Space t l` | Rerun the last selection (including full folder selections) |
-| `Space t S` | Stop the selected running test or folder |
-| `Space t a` | Attach to the running test's live output |
-| `Space t o` | Open the selected test's output and failure details |
-| `Space t O` | Toggle the bottom output panel |
-| `Space t w` | Toggle watch mode for the current test file |
+| `Space t s` | Toggle test summary tree |
+| `Space t r` / `Space t t` / `Space t l` | Run nearest (or tree row) / current file / last |
+| `Space t d` / `Space t S` | Debug nearest test / stop active run |
+| `Space t o` / `Space t O` | Show test output float / toggle bottom output panel |
+| `]t` / `[t` | Next / previous failed test |
 
-In the tree, `?` lists all controls; `m` marks tests and `R` runs the marked ones.
-A folder's projects run one after another, and stopping the folder also cancels the rest.
+## Debugging (`lua/plugins/dap.lua`)
 
-## Web Applications: TypeScript, .NET and SQL
-
-- **`Space d w` debugs the whole application** (`lua/util/debug_app.lua`): it starts the database services in
-  the compose file, builds and starts the .NET Core web project with its first `launchSettings.json` profile,
-  runs the front end's dev script and opens it in Chromium, Chrome or Edge. Breakpoints work in C# and
-  TypeScript together. Press it again to rebuild and restart only the back end; `Shift-F5` or closing the
-  browser stops everything except the database. Build errors go to the quickfix list.
-- **`Shift-F9` in a C# file** offers *Launch project*, which builds and starts the nearest program.
-- **.NET version check** (`lua/util/dotnet.lua`): opening a project that needs a newer SDK, a missing runtime or
-  the web targeting pack shows what is missing and how to install it, and the statusline keeps saying so
-  until it is fixed. It also marks target frameworks that are out of support. `:Dotnet` shows the details.
-  Only .NET Core and its successors (.NET 5 and later) are supported, not .NET Framework or its ASP.NET.
-- **Databases connect themselves** (`lua/util/project_db.lua`): `Space D u` lists the connection strings from
-  `appsettings*.json`, user secrets and `DATABASE_URL` in `.env`; a `.sql` file in a project with one
-  database runs against it: `Space D s` runs the statement at the cursor, `Space D e` the file or selection.
-
-## Debugger (`lua/plugins/dap.lua`)
+Adapters cover C/C++/Rust (`codelldb`), C# (`netcoredbg`, auto-building the nearest `.csproj`
+with `launchSettings.json` and sending MSBuild errors to quickfix), and JS/TS (`js-debug-adapter`
+for Node and Chromium/Chrome/Edge). In Rust buffers, `Space d c` launches `:RustLsp debuggables`.
 
 | Key | Action |
 | --- | --- |
-| `F5` / `Shift-F5` | Toggle breakpoint / stop |
-| `Shift-F9` / `F4` | Start or continue / run to cursor |
-| `F7` / `F8` / `Shift-F8` | Step into / over / out |
-| `Shift-F4` / `Shift-F7` | Evaluate word or selection / add watch |
-| `Space d` | Conditional breakpoints, logpoints, call stack, REPL, UI, restart |
+| `Space d b` / `Space d B` | Toggle breakpoint / conditional breakpoint |
+| `Space d c` / `Space d C` | Start or continue / run to cursor |
+| `Space d i` / `Space d o` / `Space d O` | Step into / over / out |
+| `Space d e` | Evaluate word or visual selection |
+| `Space d u` / `Space d R` | Toggle DAP UI / toggle REPL |
+| `Space d r` / `Space d t` | Restart / terminate |
 
 ## Databases (`lua/plugins/editor.lua`, `lua/util/db.lua`)
 
-Connections and saved queries live under `stdpath("data")/db_ui`. Saving SQL
-does **not** execute it. Standalone SQL buffers can also use `b:db`, `g:db`,
-`w:db`, `t:db`, or `DATABASE_URL`.
+Auto-discovers connection strings from `appsettings*.json`, `.NET` user secrets, and `.env`
+`DATABASE_URL` (plus optional untracked `.local/db.lua`), connecting single-database projects
+to SQL buffers automatically. Saving SQL never executes it.
 
 | Key | Action |
 | --- | --- |
-| `Space D u` | Toggle the Dadbod UI drawer (`A` add connection, `R` reload, `Esc` close) |
-| `:DBUIFindBuffer` | Assign an existing SQL buffer to a connection |
-| `Space D s` | Execute the statement at the cursor |
-| `Space D e` | Execute the whole query buffer, or selected lines in Visual mode |
-| `Space E` / `Space W` | Edit bind `:parameters` / save scratch query (buffer-local) |
+| `Space D u` | Toggle Dadbod UI drawer (`A` add, `R` reload, `Esc` close) |
+| `Space D e` | Execute whole SQL buffer, or visual selection in Visual mode |
+| `Space E` / `Space W` | Edit bind `:parameters` / save scratch query (DBUI buffer-local) |
 
-## Markdown Rendering (`lua/util/markdown.lua`)
+## Extra Shortcuts
 
-`Space u m` toggles rendering for the current buffer. Buffers over 1 MiB or 10,000 lines
-stay unrendered. Missing parsers: `:TSInstall markdown markdown_inline`.
+- `Space u m` — Toggle Markdown rendering (skips buffers >1 MiB or >10,000 lines)
+- `Space c L` — Restart LSP
+- `Space g d` — Lazydocker
+- `Space r c` — Cargo Clippy (`rust` buffers)
 
-## Text Transforms & Extra Shortcuts (`lua/config/keymaps.lua`)
+## Dependencies
 
-| Key | Action |
-| --- | --- |
-| `Space c t` | JSON (prettify/minify/escape/unescape), URL, HTML, or Base64 transform on selection or buffer |
-| `Space c F` / `Space c L` | Apply `source.fixAll` / restart LSP |
-| `Space f I` / `Space s B` | Find files including ignored / exact buffer-line search |
-| `Space g d` | Lazydocker |
-| `Space r c` / `Space d D` | Cargo Clippy / Rust debuggables (`rust` buffers) |
+External tools expected on `$PATH` (plugins update via `:Lazy update`; LSP/DAP/formatter
+packages install via Mason):
 
-## Clipboard
+- **Core & AI**: Neovim >= 0.12, `git`, `rg`, `fd`, `jq`, JetBrainsMono Nerd Font Mono,
+  `lazydocker`, `pi` & `git-pi`, Ollama (`mellum` / `ministral`), optional `gh`
+- **Toolchains**: Rust (`cargo`, `rustc`, `rustfmt`), Go (`go`), .NET SDK (`dotnet`),
+  Python 3 (`pytest`/`unittest`), Node.js (22+ for `node:test`), Chromium/Chrome/Edge
+  (browser DAP), database CLI clients (`psql`, `sqlite3`, `mysql`, `sqlcmd`)
+- **Mason**: `clangd`, `gopls`, `eslint`, `biome`, `helm-ls`,
+  `docker-language-server`, `pyright`, `ruff`, `jdtls`, `lua-language-server`, `vtsls`
+  (TS 7+ uses native `tsc --lsp`), `roslyn-language-server`, `rust-analyzer`, `netcoredbg`,
+  `codelldb`, `js-debug-adapter`, `prettier`, `clang-format`, `goimports`, `csharpier`,
+  `stylua`, `shfmt` (`copilot-language-server` is opt-in via `:MasonInstall`)
 
-Desktop clipboards sync with every yank and paste. Over OSC 52 (such as SSH), copy with
-`"+y` and paste with the terminal's shortcut.
+## Verification
+
+```sh
+nvim/tests/run.sh                    # run all suites sequentially
+nvim/tests/run.sh testing markdown   # run specific suites
+python3 nvim/tests/dadbod.py --postgres
+```

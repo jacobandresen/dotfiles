@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
+# CLI companion to taskbay.nvim: shares .tasks/NNN-<slug>.md, task/<N>-<slug> branches,
+# and ../<repo>-worktrees/<N>-<slug> directories so terminal and Neovim sessions stay in sync.
 set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
 Usage:
-  git-pi start <issue-or-name> [pi prompt...]
+  git-pi start <task-id-or-title> [task body...]
   git-pi diff [base]
   git-pi list
 
-start creates ../<repo>-worktrees/<name>, checks out issue/<name>, and runs pi
-inside that worktree. Run it once per issue in separate terminal tabs/panes.
+start creates or reuses .tasks/NNN-<slug>.md in the primary checkout, checks out
+task/<N>-<slug> in ../<repo>-worktrees/<N>-<slug>, and runs pi inside it.
+Tasks created here appear in Neovim's taskbay panel (Space a w) and vice versa.
 EOF
   exit 2
+}
+
+primary_root() {
+  git worktree list --porcelain | awk '/^worktree / { sub(/^worktree /, ""); print; exit }'
 }
 
 repo_root() {
@@ -19,34 +26,112 @@ repo_root() {
 }
 
 slugify() {
-  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/^-+//; s/-+$//'
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' \
+    | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' \
+    | cut -c1-40 | sed -E 's/-+$//'
 }
 
-start_issue() {
-  local requested="${1:?issue or name is required}"
+next_task_id() {
+  local root="$1" max=0 n
+  if [ -d "$root/.tasks" ]; then
+    for f in "$root/.tasks"/*.md; do
+      [ -e "$f" ] || continue
+      n="$(basename "$f" | sed -En 's/^0*([0-9]+).*\.md$/\1/p')"
+      [ -n "$n" ] && [ "$n" -gt "$max" ] && max="$n"
+    done
+  fi
+  while IFS= read -r b; do
+    n="$(printf '%s' "$b" | sed -En 's|^task/0*([0-9]+)(-.*)?$|\1|p')"
+    [ -n "$n" ] && [ "$n" -gt "$max" ] && max="$n"
+  done < <(git -C "$root" for-each-ref --format='%(refname:short)' refs/heads/task)
+  printf '%d' "$((max + 1))"
+}
+
+find_task_file() {
+  local dir="$1" wanted="$2" f n
+  [ -d "$dir" ] || return 1
+  for f in "$dir"/*.md; do
+    [ -e "$f" ] || continue
+    n="$(basename "$f" | sed -En 's/^0*([0-9]+).*\.md$/\1/p')"
+    if [ "$n" = "$wanted" ]; then
+      printf '%s' "$f"
+      return 0
+    fi
+  done
+  return 1
+}
+
+existing_worktree_for_id() {
+  local root="$1" id="$2" wt="" b=""
+  while IFS= read -r line; do
+    case "$line" in
+      "worktree "*) wt="${line#worktree }" ;;
+      "branch refs/heads/"*)
+        b="${line#branch refs/heads/}"
+        if [ "$wt" != "$root" ] && { [ "$b" = "task/$id" ] || [[ "$b" == "task/$id-"* ]]; }; then
+          printf '%s\t%s\n' "$wt" "$b"
+          return 0
+        fi
+        ;;
+      "") wt=""; b="" ;;
+    esac
+  done < <(git -C "$root" worktree list --porcelain)
+  return 1
+}
+
+start_task() {
+  local requested="${1:?task id or title is required}"
   shift
-  local root name worktree branch repo_name prompt
-  root="$(repo_root)"
-  name="$(slugify "$requested")"
-  [ -n "$name" ] || { echo "Invalid issue name: $requested" >&2; exit 2; }
-  repo_name="$(basename "$root")"
-  worktree="$(dirname "$root")/${repo_name}-worktrees/$name"
-  branch="issue/$name"
+  local primary tasks_dir id title body slug task_file stem worktree branch existing
+  primary="$(primary_root)"
+  [ -n "$primary" ] || { echo "Not inside a Git repository" >&2; exit 1; }
+  tasks_dir="$primary/.tasks"
+  mkdir -p "$tasks_dir"
 
-  if [ -e "$worktree" ]; then
-    echo "Worktree already exists: $worktree" >&2
-    exit 1
-  fi
-  if git show-ref --verify --quiet "refs/heads/$branch"; then
-    git worktree add "$worktree" "$branch"
+  if [[ "$requested" =~ ^[0-9]+$ ]]; then
+    id="$((10#$requested))"
+    [ "$id" -gt 0 ] || { echo "Invalid task id: $requested" >&2; exit 2; }
+    task_file="$(find_task_file "$tasks_dir" "$id" || true)"
+    [ -n "$task_file" ] || { echo "No .tasks/ file found for task #$id" >&2; exit 1; }
+    title="$(sed -En '1s/^# //p' "$task_file")"
+    [ -n "$title" ] || title="task-$id"
+    body="${*:-$(tail -n +3 "$task_file")}"
+    slug="$(slugify "$title")"
   else
-    git worktree add -b "$branch" "$worktree" HEAD
+    title="$requested"
+    slug="$(slugify "$title")"
+    [ -n "$slug" ] || { echo "Invalid task title: $requested" >&2; exit 2; }
+    id="$(next_task_id "$primary")"
+    body="$*"
+    task_file="$tasks_dir/$(printf '%03d-%s.md' "$id" "$slug")"
+    if [ -n "$body" ]; then
+      printf '# %s\n\n%s\n' "$title" "$body" > "$task_file"
+    else
+      printf '# %s\n\n' "$title" > "$task_file"
+    fi
   fi
 
-  prompt="${*:-Work on issue $requested. Inspect the repository, implement the change, and run the relevant tests.}"
-  printf 'Starting pi in %s\n' "$worktree"
+  stem="${id}${slug:+-$slug}"
+  if existing="$(existing_worktree_for_id "$primary" "$id")"; then
+    worktree="${existing%%$'\t'*}"
+    branch="${existing#*$'\t'}"
+  else
+    worktree="$(dirname "$primary")/$(basename "$primary")-worktrees/$stem"
+    branch="task/$stem"
+    if git -C "$primary" show-ref --verify --quiet "refs/heads/$branch"; then
+      git -C "$primary" worktree add "$worktree" "$branch"
+    else
+      git -C "$primary" worktree add -b "$branch" "$worktree" HEAD
+    fi
+  fi
+
+  local prompt="Task #$id: $title"
+  [ -n "$body" ] && prompt="$prompt"$'\n\n'"$body"
+  prompt="$prompt"$'\n\nInspect the repository, implement the change, run the relevant tests, and leave changes uncommitted in this worktree for review.'
+
+  printf 'Task #%d (%s) -> %s [%s]\n' "$id" "$(basename "$task_file")" "$worktree" "$branch"
   cd "$worktree"
-  exec pi "$prompt"
+  exec pi --no-mcp "$prompt"
 }
 
 compact_diff() {
@@ -65,13 +150,29 @@ compact_diff() {
   fi
 }
 
-list_worktrees() {
+list_tasks() {
+  local primary f id title match wt
+  primary="$(primary_root)"
+  if [ -d "$primary/.tasks" ]; then
+    for f in "$primary/.tasks"/*.md; do
+      [ -e "$f" ] || continue
+      id="$(basename "$f" | sed -En 's/^0*([0-9]+).*\.md$/\1/p')"
+      title="$(sed -En '1s/^# //p' "$f")"
+      if match="$(existing_worktree_for_id "$primary" "${id:-0}" || true)" && [ -n "$match" ]; then
+        wt=" [${match%%$'\t'*}]"
+      else
+        wt=""
+      fi
+      printf '  #%s  %s%s\n' "${id:-?}" "${title:-$(basename "$f")}" "$wt"
+    done
+    printf '\n'
+  fi
   git worktree list
 }
 
 case "${1:-}" in
-  start) shift; start_issue "$@" ;;
+  start) shift; start_task "$@" ;;
   diff) shift; compact_diff "${1:-HEAD}" ;;
-  list) list_worktrees ;;
+  list) list_tasks ;;
   *) usage ;;
 esac

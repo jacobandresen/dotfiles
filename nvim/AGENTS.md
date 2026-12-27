@@ -2,7 +2,7 @@ This is a Neovim configuration built on LazyVim.
 
 Only edit files inside this directory. Do not touch files inside plugin library paths.
 
-External tools this config expects: [DEPENDENCIES.md](DEPENDENCIES.md).
+External tools and keymaps are documented in [README.md](README.md).
 
 ## AI
 

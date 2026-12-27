@@ -2,7 +2,7 @@
 # Run the Neovim suites one at a time (they are timing-sensitive), from any directory:
 #   nvim/tests/run.sh [name...]      e.g. nvim/tests/run.sh testing markdown
 cd "$(dirname "$0")/../.." || exit 1
-[ $# -gt 0 ] || set -- configuration performance format copilot transforms test_output markdown playwright node_test dotnet_test webapp dadbod testing
+[ $# -gt 0 ] || set -- configuration performance format copilot markdown playwright node_test dotnet_test webapp dadbod testing
 NVIM_LOG_FILE="$(mktemp)"
 export NVIM_LOG_FILE
 trap 'rm -f "$NVIM_LOG_FILE"' EXIT

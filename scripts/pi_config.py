@@ -11,7 +11,7 @@ import tempfile
 SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
-from host_tools import coding_model, ollama_api
+from host_tools import coding_model, ollama_api, ollama_context_length, ram_profile
 
 ROOT = SCRIPTS.parent
 
@@ -34,30 +34,47 @@ def write_json(path, value):
 def install(agent_dir, dry_run=False):
     if agent_dir.resolve().is_relative_to(ROOT) or agent_dir.is_symlink() or agent_dir.parent.is_symlink():
         raise ValueError("pi config directory must be a real directory outside this repository")
+    profile = ram_profile()
+    active_model = coding_model(profile)
     settings = json.loads((ROOT / "pi/agent/settings.json.template").read_text())
     if settings.get("defaultModel") == "auto":
-        settings["defaultModel"] = coding_model()
+        settings["defaultModel"] = active_model
     models = json.loads((ROOT / "pi/agent/models.json").read_text())
+    for entry in models["providers"]["ollama"]["models"]:
+        window = ollama_context_length(profile) if entry["id"] == active_model else min(entry["contextWindow"], ollama_context_length(profile))
+        entry["contextWindow"] = window
+        entry["maxTokens"] = min(entry["maxTokens"], window // 4)
     model = next((m for m in models["providers"]["ollama"]["models"]
                   if m["id"] == settings["defaultModel"]), None)
     if model:
-        # Half the context window stays free for prefill; the rest of the
-        # transcript is summarised so long-running tasks never hit the window.
+        # Reserve 25% for generation and keep 25% recent verbatim, leaving 50%
+        # of the window for system/tool context and working turns between compactions.
+        window = model["contextWindow"]
         settings["compaction"] = {
             "enabled": True,
-            "reserveTokens": model["contextWindow"] // 2,
-            "keepRecentTokens": model["contextWindow"] * 3 // 8,
+            "reserveTokens": max(model.get("maxTokens", 0), window // 4),
+            "keepRecentTokens": window // 4,
         }
     if dry_run:
         print(f"Would configure {agent_dir} for {settings['defaultModel']}")
         return
     agent_dir.mkdir(parents=True, exist_ok=True)
     instructions = agent_dir / "AGENTS.md"
+    target_instructions = ROOT / "pi/agent/AGENTS.md"
+    if instructions.is_symlink() and instructions.resolve() != target_instructions.resolve():
+        instructions.unlink()
     if not instructions.exists() and not instructions.is_symlink():
-        instructions.symlink_to(ROOT / "pi/agent/AGENTS.md")
+        instructions.symlink_to(target_instructions)
     skills = agent_dir / "skills"
     if skills.is_symlink() and skills.resolve() == ROOT / "pi/agent/skills":
         skills.unlink()
+    for legacy in ("npm", "pi-subagents", "settings.json.template", "settings.json.bak", "auth.json.bak", "crashes.json"):
+        stale = agent_dir / legacy
+        if stale.is_symlink() or stale.is_file():
+            stale.unlink()
+        elif stale.is_dir():
+            import shutil as _shutil
+            _shutil.rmtree(stale)
     models["providers"]["ollama"]["baseUrl"] = ollama_api().rstrip("/") + "/v1"
     write_json(agent_dir / "settings.json", settings)
     write_json(agent_dir / "models.json", models)

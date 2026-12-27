@@ -1,4 +1,4 @@
--- Finds the parts of a project: .NET projects, front ends, compose files and settings.
+-- Shared project root, file reading, JSON decoding, and MSBuild quickfix error parsing.
 local M = {}
 
 function M.root(path)
@@ -7,7 +7,6 @@ function M.root(path)
     or vim.fs.root(path, function(name) return name:match("%.csproj$") ~= nil end)
 end
 
--- The project of the current buffer, or else of the working directory.
 function M.current()
   local name = vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or ""
   return name ~= "" and M.root(name) or M.root(vim.fn.getcwd())
@@ -18,7 +17,7 @@ function M.read(path)
   if not file then return "" end
   local text = file:read("*a")
   file:close()
-  return (text:gsub("^\239\187\191", "")) -- Visual Studio writes a byte order mark
+  return (text:gsub("^\239\187\191", "")) -- strip UTF-8 BOM
 end
 
 function M.json(path)
@@ -26,7 +25,6 @@ function M.json(path)
   return ok and type(value) == "table" and value or {}
 end
 
--- Files Git knows about or would add, so never node_modules or build output; by Git patterns such as "*.csproj".
 function M.files(root, patterns)
   local command = vim.list_extend({ "git", "ls-files", "-co", "--exclude-standard", "--" }, patterns)
   local ok, process = pcall(vim.system, command, { cwd = root, text = true })
@@ -39,6 +37,18 @@ function M.files(root, patterns)
   end
   table.sort(files)
   return files
+end
+
+function M.dotnet_errors(output)
+  local items, seen = {}, {}
+  for line in output:gmatch("[^\r\n]+") do
+    local file, row, col, code, text = line:match("^%s*(.-)%((%d+),(%d+)%): error (%w+): (.-)%s*%[[^%]]*%]%s*$")
+    if file and not seen[line] then
+      seen[line] = true
+      items[#items + 1] = { filename = file, lnum = tonumber(row), col = tonumber(col), type = "E", text = code .. ": " .. text }
+    end
+  end
+  return items
 end
 
 return M

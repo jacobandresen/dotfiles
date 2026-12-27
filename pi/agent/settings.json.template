@@ -7,8 +7,7 @@
   },
   "enabledModels": [
     "ollama/mellum",
-    "ollama/ministral",
-    "ollama/qwen3.5:9b"
+    "ollama/ministral"
   ],
   "quietStartup": true,
   "collapseChangelog": true

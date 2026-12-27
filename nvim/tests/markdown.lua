@@ -1,7 +1,11 @@
 -- Requires installed render-markdown.nvim and markdown/markdown_inline parsers.
 vim.opt.rtp:prepend(vim.fn.getcwd() .. "/nvim")
 vim.opt.rtp:append(vim.fn.stdpath("data") .. "/lazy/render-markdown.nvim")
-local markdown = require("util.markdown")
+local spec
+for _, plugin in ipairs(dofile("nvim/lua/plugins/ui.lua")) do
+  if plugin[1] == "MeanderingProgrammer/render-markdown.nvim" then spec = plugin end
+end
+local ignore = assert(spec and spec.opts.ignore)
 local api = vim.api
 local function buffer(lines, scratch)
   local buf = api.nvim_create_buf(not scratch, scratch or false)
@@ -23,44 +27,39 @@ vim.treesitter.language.add = function()
 end
 
 local large = buffer({ string.rep("x", 1024 * 1024) })
-assert(markdown.ignore(large), "Unsaved buffers must respect the byte limit")
+assert(ignore(large), "Unsaved buffers must respect the byte limit")
 api.nvim_buf_set_lines(large, 0, -1, false, vim.fn["repeat"]({ "" }, 10001))
-assert(markdown.ignore(large), "Many short lines must also be bounded")
+assert(ignore(large), "Many short lines must also be bounded")
 vim.bo[large].buftype = "prompt"
 api.nvim_buf_set_lines(large, 0, -1, false, { "# Prompt" })
-assert(markdown.ignore(large), "Special buffers should not attach")
+assert(ignore(large), "Special buffers should not attach")
 api.nvim_buf_delete(large, { force = true })
-assert(markdown.ignore(large), "Deleted buffers must be harmless")
+assert(ignore(large), "Deleted buffers must be harmless")
 local unloaded = buffer({ "# Hidden" })
 api.nvim_buf_delete(unloaded, { force = true, unload = true })
-assert(markdown.ignore(unloaded), "Unloaded buffers must be harmless")
+assert(ignore(unloaded), "Unloaded buffers must be harmless")
 assert(calls == 0, "Rejected buffers must not load parsers")
 
 local preview = buffer({ "# Preview" }, true)
-assert(not markdown.ignore(preview), "Scratch previews should still render")
+assert(not ignore(preview), "Scratch previews should still render")
 local normal = buffer({ "# Heading", "", "**bold** and [link](https://example.com)" })
-assert(not markdown.ignore(normal), "Ordinary Markdown should render")
+assert(not ignore(normal), "Ordinary Markdown should render")
 for _, failure in ipairs({ "missing", "incompatible" }) do
   vim.treesitter.language.add = function(language)
     if language == "markdown" then return true end
     if failure == "incompatible" then error("incompatible parser") end
     return nil
   end
-  assert(markdown.ignore(normal), "A failed inline parser must prevent attachment")
-  assert(markdown.ignore(normal))
+  assert(ignore(normal), "A failed inline parser must prevent attachment")
+  assert(ignore(normal))
 end
 assert(#warnings == 2, "Repeated parser failures should notify only once per error")
 assert(warnings[1]:find("TSInstall markdown markdown_inline", 1, true))
 vim.treesitter.language.add = add
 vim.notify = notify
-assert(not markdown.ignore(normal), "Parser failures must not be cached after recovery")
+assert(not ignore(normal), "Parser failures must not be cached after recovery")
 
-local renderer = require("render-markdown")
-local spec
-for _, plugin in ipairs(dofile("nvim/lua/plugins/ui.lua")) do
-  if plugin[1] == "MeanderingProgrammer/render-markdown.nvim" then spec = plugin end
-end
-renderer.setup(assert(spec).opts())
+require("render-markdown").setup(spec.opts)
 local errors = require("render-markdown.state").validate()
 assert(vim.tbl_isempty(errors), vim.inspect(errors))
 vim.cmd.runtime("plugin/render-markdown.lua")

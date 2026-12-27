@@ -1,9 +1,32 @@
 return {
-  -- formatters; LazyVim owns conform's config and format-on-save, so only opts here
+  -- Slow formatters (Prettier, CSharpier) run after the write so saving never blocks;
+  -- fast formatters keep LazyVim's synchronous format-before-write.
   {
     "stevearc/conform.nvim",
+    init = function()
+      LazyVim.on_very_lazy(function()
+        local slow = { prettier = true, csharpier = true }
+        local conform
+        local function is_slow(buf)
+          local formatters = conform.formatters_by_ft[vim.bo[buf].filetype]
+          return type(formatters) == "table" and slow[formatters[1]] == true
+        end
+        local format = LazyVim.format.format
+        LazyVim.format.format = function(opts)
+          opts = opts or {}
+          if not conform then
+            conform = require("conform")
+            conform.setup({
+              format_after_save = function(buf)
+                if is_slow(buf) and LazyVim.format.enabled(buf) then return { timeout_ms = 3000 } end
+              end,
+            })
+          end
+          if opts.force or not is_slow(opts.buf or vim.api.nvim_get_current_buf()) then return format(opts) end
+        end
+      end)
+    end,
     opts = function(_, opts)
-      -- lua (stylua) and sh (shfmt) are already set by LazyVim
       opts.formatters_by_ft = vim.tbl_extend("force", opts.formatters_by_ft or {}, {
         json = { "jq" },
         rust = { "rustfmt" },
@@ -11,7 +34,7 @@ return {
         c = { "clang-format" },
         cs = { "csharpier" },
         python = { "ruff_organize_imports", "ruff_format" },
-        go = { "goimports" }, -- goimports also does gofmt's formatting
+        go = { "goimports" },
       })
       for _, ft in ipairs({
         "javascript", "typescript", "javascriptreact", "typescriptreact",
@@ -22,10 +45,8 @@ return {
     end,
   },
 
-  -- parsers LazyVim and its extras do not already install
   { "nvim-treesitter/nvim-treesitter", opts = { ensure_installed = { "c_sharp", "rust" } } },
 
-  -- database support (util.sidebars closes sibling sidebars automatically on FileType/BufWinEnter)
   {
     "kristijanhusak/vim-dadbod-ui",
     dependencies = {
@@ -34,13 +55,10 @@ return {
     },
     cmd = { "DBUI", "DBUIToggle", "DBUIClose" },
     keys = {
-      { "<leader>Du", function() require("util.project_db").connect() vim.cmd("DBUIToggle") end, desc = "DB Toggle UI" },
-      { "<leader>De", function() require("util.db").execute("%") end, desc = "DB Execute Query" },
-      { "<leader>Ds", function() require("util.db").execute_statement() end, desc = "DB Execute Statement" },
-      { "<leader>De", function() require("util.db").execute("'<,'>") end, mode = "x", desc = "DB Execute Selection" },
+      { "<leader>Du", function() require("util.db").connect() vim.cmd("DBUIToggle") end, desc = "DB Toggle UI" },
+      { "<leader>De", function() require("util.db").execute() end, mode = { "n", "x" }, desc = "DB Execute" },
     },
     init = function()
-      -- machine-local connections (untracked): .local/db.lua returns { name = url }
       local local_dbs = vim.fn.stdpath("config") .. "/.local/db.lua"
       if vim.uv.fs_stat(local_dbs) then
         local ok, dbs = pcall(dofile, local_dbs)
@@ -53,38 +71,34 @@ return {
       vim.g.db_ui_use_nerd_fonts = 1
       vim.g.db_ui_save_location = vim.fn.stdpath("data") .. "/db_ui"
       vim.g.db_ui_show_help = 0
-      -- Saving is separate from executing; avoid accidental duplicate writes.
       vim.g.db_ui_execute_on_save = 0
       vim.api.nvim_create_autocmd("FileType", {
         group = vim.api.nvim_create_augroup("project_db", { clear = true }),
         pattern = { "sql", "mysql", "plsql" },
         callback = function(args)
-          if vim.bo[args.buf].buftype == "" then require("util.project_db").connect(args.buf) end
+          if vim.bo[args.buf].buftype == "" then require("util.db").connect(args.buf) end
         end,
       })
       vim.api.nvim_create_autocmd("FileType", {
         group = vim.api.nvim_create_augroup("dbui_keys", { clear = true }),
         pattern = "dbui",
         callback = function(args)
-          vim.keymap.set("n", "<Esc>", "<cmd>DBUIClose<cr>", {
-            buffer = args.buf,
-            desc = "Close Database UI",
-          })
+          vim.keymap.set("n", "<Esc>", "<cmd>DBUIClose<cr>", { buffer = args.buf, desc = "Close Database UI" })
         end,
       })
     end,
   },
 
-  -- register dadbod as a blink.cmp source for sql filetypes
   {
     "saghen/blink.cmp",
     opts = {
+      completion = {
+        menu = { draw = { treesitter = {} } },
+        documentation = { auto_show_delay_ms = 500 },
+      },
       sources = {
         providers = {
-          dadbod = {
-            name = "Dadbod",
-            module = "vim_dadbod_completion.blink",
-          },
+          dadbod = { name = "Dadbod", module = "vim_dadbod_completion.blink" },
         },
         per_filetype = {
           sql = { "dadbod", "buffer" },

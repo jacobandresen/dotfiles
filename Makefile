@@ -1,5 +1,5 @@
 .PHONY: install deps doctor ram-profile use-model verify-model
-.PHONY: install-nvim install-zsh install-mc install-kitty install-vscode install-pi install-workflow update-pi install-ollama install-docker install-fonts
+.PHONY: install-nvim install-zsh install-mc install-kitty install-vscode install-pi install-skills install-workflow update-pi install-ollama install-docker install-fonts
 .PHONY: deps-arch deps-compose deps-debian deps-ubuntu deps-macos deps-docker-macos deps-common
 
 OS := $(shell uname -s)
@@ -8,7 +8,7 @@ CLI := $(PYTHON) "$(CURDIR)/scripts/dotfiles.py"
 DISTRO_ID := $(shell . /etc/os-release 2>/dev/null && echo $$ID)
 
 install: deps
-	@$(MAKE) install-nvim install-zsh install-mc install-kitty install-vscode install-workflow
+	@$(MAKE) install-nvim install-zsh install-mc install-kitty install-vscode install-skills install-workflow
 	@$(MAKE) install-ollama
 	@$(MAKE) install-docker
 	@$(MAKE) use-model
@@ -85,6 +85,15 @@ install-vscode:
 
 install-pi:
 	@$(PYTHON) ./scripts/pi_config.py
+
+install-skills:
+	@mkdir -p "$(HOME)/.agents/skills"
+	@for skill in "$(CURDIR)"/skills/*; do \
+		[ -d "$$skill" ] || continue; \
+		name="$$(basename "$$skill")"; \
+		ln -sfn "$$skill" "$(HOME)/.agents/skills/$$name"; \
+		echo "  ✓ ~/.agents/skills/$$name -> $$skill"; \
+	done
 
 install-workflow:
 	@mkdir -p "$(HOME)/.local/bin"

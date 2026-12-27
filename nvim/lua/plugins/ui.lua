@@ -1,16 +1,36 @@
 -- Lean UI: classic cmdline, flat statusline, no animations or decorations.
+local function markdown_ignore(buf)
+  if not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_buf_is_loaded(buf) then return true end
+  local buftype = vim.bo[buf].buftype
+  if buftype ~= "" and buftype ~= "nofile" then return true end
+  local lines = vim.api.nvim_buf_line_count(buf)
+  if lines > 10000 or vim.api.nvim_buf_get_offset(buf, lines) > 1024 * 1024 then return true end
+  for _, language in ipairs({ "markdown", "markdown_inline" }) do
+    local ok, loaded = pcall(vim.treesitter.language.add, language)
+    if not ok or not loaded then
+      vim.notify_once(
+        ("Markdown rendering unavailable: %s parser could not load (%s). Run :TSInstall markdown markdown_inline."):format(language, tostring(loaded)),
+        vim.log.levels.WARN
+      )
+      return true
+    end
+  end
+  return false
+end
+
 return {
   {
     "LazyVim/LazyVim",
     opts = {
       colorscheme = "tokyonight-storm",
-      news = { lazyvim = false, neovim = false }, -- no changelog popups
+      news = { lazyvim = false, neovim = false },
     },
   },
   { "akinsho/bufferline.nvim", enabled = false },
-  { "folke/noice.nvim", enabled = false }, -- native cmdline/messages
-  { "MunifTanjim/nui.nvim", enabled = false }, -- only pulled in by noice
+  { "folke/noice.nvim", enabled = false },
+  { "MunifTanjim/nui.nvim", enabled = false },
   { "folke/todo-comments.nvim", enabled = false },
+  { "catppuccin/nvim", enabled = false },
   {
     "folke/tokyonight.nvim",
     lazy = false,
@@ -28,7 +48,6 @@ return {
       end,
     },
   },
-  { "catppuccin/nvim", enabled = false },
 
   {
     "folke/snacks.nvim",
@@ -40,10 +59,8 @@ return {
       words = { enabled = false },
       notifier = { style = "minimal", top_down = false },
       picker = {
-        -- Snacks swaps the finder's task when closing; a search still loading then fails on the closed picker.
         on_close = function(picker) picker.finder.close = picker.finder.abort end,
         sources = {
-          -- bare tree: no search box (press / or i to filter), narrower
           explorer = { layout = { hidden = { "input" }, layout = { width = 30 } } },
         },
       },
@@ -60,22 +77,7 @@ return {
       opts.sections.lualine_y = { "location" }
       opts.sections.lualine_z = {}
       table.insert(opts.sections.lualine_c, function() return require("taskbay").statusline() end)
-      table.insert(opts.sections.lualine_c, function() return require("util.testing").statusline() end)
-      table.insert(opts.sections.lualine_c, {
-        function() return require("util.dotnet").statusline() end,
-        color = function() return require("util.dotnet").is_problem() and "DiagnosticError" or "DiagnosticWarn" end,
-      })
     end,
-  },
-
-  {
-    "saghen/blink.cmp",
-    opts = {
-      completion = {
-        menu = { draw = { treesitter = {} } }, -- plain labels, cheaper redraws
-        documentation = { auto_show_delay_ms = 500 },
-      },
-    },
   },
 
   {
@@ -83,7 +85,6 @@ return {
     opts = {
       preset = "helix",
       delay = 400,
-      -- no popup on plain v/V; Space still opens it in Visual mode
       triggers = { { "<auto>", mode = "nso" }, { "<leader>", mode = "x" } },
       icons = { mappings = false, separator = " " },
       spec = {
@@ -102,6 +103,14 @@ return {
     keys = {
       { "<leader>um", "<cmd>RenderMarkdown buf_toggle<cr>", ft = "markdown", desc = "Toggle Markdown Rendering" },
     },
-    opts = function() return require("util.markdown").opts end,
+    opts = {
+      enabled = true,
+      max_file_size = 1,
+      debounce = 150,
+      ignore = markdown_ignore,
+      anti_conceal = { enabled = false },
+      sign = { enabled = false },
+      latex = { enabled = false },
+    },
   },
 }

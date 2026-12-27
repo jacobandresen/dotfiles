@@ -5,19 +5,22 @@ vim.opt.rtp:prepend(vim.fn.stdpath("data") .. "/lazy/conform.nvim")
 local conform = require("conform")
 local enabled = true
 _G.LazyVim = {
+  on_very_lazy = function(fn) fn() end,
   format = {
     enabled = function() return enabled end,
     format = function(opts) conform.format({ bufnr = opts.buf }) end,
   },
 }
-local function upper(name) -- upper-cases its input after a delay
+local function upper(name)
   return { command = "sh", args = { "-c", "sleep 0.2; tr a-z A-Z" }, stdin = true, meta = { name = name } }
 end
 conform.setup({
   formatters = { prettier = upper("prettier"), fast = upper("fast") },
   formatters_by_ft = { slowtype = { "prettier" }, fasttype = { "fast" } },
 })
-require("util.format").setup()
+for _, spec in ipairs(dofile("nvim/lua/plugins/editor.lua")) do
+  if spec[1] == "stevearc/conform.nvim" then spec.init() end
+end
 vim.api.nvim_create_autocmd("BufWritePre", { callback = function(ev) LazyVim.format.format({ buf = ev.buf }) end })
 
 local dir = vim.fn.tempname()
