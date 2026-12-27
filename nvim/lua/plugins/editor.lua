@@ -45,7 +45,15 @@ return {
     end,
   },
 
-  { "nvim-treesitter/nvim-treesitter", opts = { ensure_installed = { "c_sharp", "rust" } } },
+  {
+    "nvim-treesitter/nvim-treesitter",
+    opts = {
+      ensure_installed = {
+        "c_sharp", "rust",
+        "fennel", "clojure", "scheme", "racket", "commonlisp", "janet_simple",
+      },
+    },
+  },
 
   {
     "kristijanhusak/vim-dadbod-ui",
