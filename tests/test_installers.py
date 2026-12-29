@@ -86,6 +86,8 @@ class InstallerTests(unittest.TestCase):
         override = next(call.kwargs["input"] for call in command.call_args_list
                         if call.args == ("sudo", "tee", "/etc/systemd/system/docker.service.d/override.conf"))
         self.assertEqual(override, b"[Service]\nMemoryHigh=6G\nMemoryMax=7G\n")
+        install = next(call.args for call in command.call_args_list if call.args[:2] == ("sudo", "install"))
+        self.assertIn("-D", install, "A fresh Docker install has no /etc/docker directory")
 
     def test_linux_docker_preserves_daemon_settings_and_defers_restart_with_containers(self):
         config = self.root / "daemon.json"

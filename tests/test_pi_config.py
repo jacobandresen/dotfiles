@@ -57,6 +57,26 @@ class PiConfigTests(unittest.TestCase):
         self.assertTrue(settings["quietStartup"])
         self.assertEqual((self.agent / "AGENTS.md").resolve(), (config.ROOT / "pi/agent/AGENTS.md").resolve())
 
+    def test_link_survives_a_concurrent_install(self):
+        self.agent.mkdir(parents=True)
+        link, target = self.agent / "AGENTS.md", config.ROOT / "pi/agent/AGENTS.md"
+        link.symlink_to("missing")
+        replace = config.os.replace
+
+        def race(staged, path):
+            # Another install creates the link just before this one does.
+            path.unlink()
+            path.symlink_to(target)
+            replace(staged, path)
+
+        with patch.object(config.os, "replace", side_effect=race):
+            config.link(link, target)
+        self.assertEqual(link.readlink(), target)
+        inode = link.lstat().st_ino
+        config.link(link, target)
+        self.assertEqual(link.lstat().st_ino, inode, "A correct link is left alone")
+        self.assertEqual([entry.name for entry in self.agent.iterdir()], ["AGENTS.md"])
+
     def test_16gb_small_vram_selects_ministral_with_16k_context(self):
         with patch.object(config, "ram_profile", return_value="16gb"), \
              patch.object(config, "coding_model", return_value="ministral"):

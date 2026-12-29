@@ -372,7 +372,7 @@ def install_docker(_):
         staged = Path(work) / "daemon.json"
         staged.write_text(json.dumps(settings, indent=2) + "\n")
         run("dockerd", "--validate", "--config-file", str(staged))
-        run("sudo", "install", "-m", "644", str(staged), str(daemon_config))
+        run("sudo", "install", "-D", "-m", "644", str(staged), str(daemon_config))
     sudo_write("/etc/systemd/system/docker.service.d/override.conf", docker_systemd_override(profile))
     sudo_write("/etc/systemd/system/docker-workloads.slice", docker_slice(profile))
     run("sudo", "systemctl", "daemon-reload")
