@@ -26,6 +26,16 @@ def write_json(path, value):
             os.unlink(name)
 
 
+def link(path, target):
+    """Point path at target atomically, so overlapping installs cannot collide."""
+    if path.is_symlink() and path.readlink() == target:
+        return
+    with tempfile.TemporaryDirectory(dir=path.parent) as work:
+        staged = Path(work) / path.name
+        staged.symlink_to(target)
+        os.replace(staged, path)
+
+
 def install(agent_dir):
     if agent_dir.resolve().is_relative_to(ROOT) or agent_dir.is_symlink() or agent_dir.parent.is_symlink():
         raise ValueError("pi config directory must be a real directory outside this repository")
@@ -50,8 +60,7 @@ def install(agent_dir):
     agent_dir.mkdir(parents=True, exist_ok=True)
     instructions = agent_dir / "AGENTS.md"
     if instructions.is_symlink() or not instructions.exists():
-        instructions.unlink(missing_ok=True)
-        instructions.symlink_to(source / "AGENTS.md")
+        link(instructions, source / "AGENTS.md")
     skills = agent_dir / "skills"
     if skills.is_symlink() and skills.resolve() == source / "skills":
         skills.unlink()
