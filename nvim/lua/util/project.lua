@@ -1,4 +1,4 @@
--- Shared project root, file reading, JSON decoding, and MSBuild quickfix error parsing.
+-- Shared project root, file reading, JSON decoding, tool lookup, and MSBuild quickfix error parsing.
 local M = {}
 
 function M.root(path)
@@ -25,11 +25,16 @@ function M.json(path)
   return ok and type(value) == "table" and value or {}
 end
 
-function M.files(root, patterns)
-  local command = vim.list_extend({ "git", "ls-files", "-co", "--exclude-standard", "--" }, patterns)
+-- Whether a program is on $PATH or in Mason's bin, which joins $PATH only once Mason loads.
+function M.installed(name)
+  return vim.fn.executable(name) == 1 or vim.fn.executable(vim.fn.stdpath("data") .. "/mason/bin/" .. name) == 1
+end
+
+function M.files(root, pattern)
+  local command = { "git", "ls-files", "-co", "--exclude-standard", "--", pattern }
   local ok, process = pcall(vim.system, command, { cwd = root, text = true })
   local result = ok and process:wait(5000) or { code = 1 }
-  if result.code ~= 0 then return vim.fn.globpath(root, (patterns[1]:gsub("^%*", "*")), false, true) end
+  if result.code ~= 0 then return vim.fn.globpath(root, pattern, false, true) end
   local files = {}
   for name in result.stdout:gmatch("[^\n]+") do
     local path = vim.fs.joinpath(root, name)

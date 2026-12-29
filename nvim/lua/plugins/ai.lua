@@ -4,11 +4,6 @@ local config = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h:h:h")
 local ram_gib = math.floor((vim.uv.get_total_memory() or 0) / 1024 ^ 3)
 local max_agents = ram_gib >= 24 and 3 or ram_gib >= 12 and 2 or 1
 
-local function copilot_installed()
-  local mason_bin = vim.fn.stdpath("data") .. "/mason/bin/copilot-language-server"
-  return vim.fn.executable("copilot-language-server") == 1 or vim.fn.executable(mason_bin) == 1
-end
-
 local function is_secret(name)
   return name:match("^%.env") or name:match("^appsettings.*%.json$") or name:match("secrets?%.")
     or name:match("%.pem$") or name:match("%.key$") or name:match("%.pfx$") or name:match("^id_%w+$")
@@ -45,7 +40,7 @@ end
 
 local copilot_server = {
   mason = false, -- opt-in (~730 MB): install once with :MasonInstall copilot-language-server
-  enabled = copilot_installed(),
+  enabled = require("util.project").installed("copilot-language-server"),
   root_dir = function(buf, on_dir)
     local name = vim.fs.basename(vim.api.nvim_buf_get_name(buf)):lower()
     local root = vim.bo[buf].buftype == "" and name ~= "" and vim.fs.root(buf, ".git")
@@ -82,14 +77,12 @@ return {
   {
     "jacobandresen/taskbay.nvim",
     lazy = false,
-    dependencies = { "folke/snacks.nvim" },
+    build = "make",
     keys = {
       { "<leader>gD", function() require("taskbay").review() end, desc = "Task Changed Files" },
     },
-    init = function() vim.env.PI_SKIP_VERSION_CHECK = "1" end,
     opts = {
       max_agents = max_agents,
-      startup_agent = false,
       state_dir = vim.fn.stdpath("state") .. "/pi-issues",
       pi = {
         args = {

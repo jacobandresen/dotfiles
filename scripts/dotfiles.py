@@ -4,6 +4,7 @@
 import argparse
 from contextlib import closing
 import getpass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,22 +14,19 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import urllib.request
 
 import pi_config
-import hashes
+from hashes import PINS
 from host_tools import (
     HOME,
+    MODELS,
     ROOT,
     api_json,
     api_ready,
-    coding_base_model,
     coding_model,
-    coding_modelfile,
-    coding_template_markers,
     docker_desktop_settings,
     docker_slice,
     docker_systemd_override,
@@ -46,24 +44,16 @@ from host_tools import (
 DOCKER_APP = Path("/Applications/Docker.app")
 DOCKER_DAEMON_CONFIG = Path("/etc/docker/daemon.json")
 OLLAMA_APP = Path("/Applications/Ollama.app")
-NEOVIM_VERSION = "v0.12.7"
-NEOVIM_SHA256 = hashes.DEPENDENCY_HASHES["neovim"]
+OH_MY_ZSH = Path(os.environ.get("ZSH", HOME / ".oh-my-zsh"))
 PI_NODE = (22, 19)  # oldest Node that pi supports
-OLLAMA_VERSION = "v0.40.17"
-OLLAMA_SHA256 = hashes.DEPENDENCY_HASHES["ollama"]
-LAZYDOCKER_VERSION = "0.24.4"
-LAZYDOCKER_SHA256 = hashes.DEPENDENCY_HASHES["lazydocker"]
-COMPOSE_VERSION = "v5.6.0"
-COMPOSE_SHA256 = hashes.DEPENDENCY_HASHES["compose"]
-FONT_VERSION = "v3.5.1"
-FONT_SHA256 = hashes.DEPENDENCY_HASHES["font"]
-BREW_COMMIT = "35da6871c4be7d7fdab2fd505fb7fa667926a2a5"
-BREW_SHA256 = hashes.DEPENDENCY_HASHES["homebrew"]
-ZSH_COMMIT = "60c9a7a839b790cd905d0fd4419435124fd1bdc0"
 
 
 def fail(message):
     raise RuntimeError(message)
+
+
+def succeeds(*args):
+    return run(*args, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 def download_verified(url, path, sha256):
@@ -71,31 +61,30 @@ def download_verified(url, path, sha256):
         urllib.request.urlretrieve(url, path)
     except OSError as exc:
         fail(f"Download failed: {exc}")
-    if hashes.sha256(path) != sha256:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+    if digest.hexdigest() != sha256:
         path.unlink()
         fail(f"SHA-256 mismatch for {url}")
 
 
-def release_asset(repo, version, filename, path, sha256):
-    download_verified(f"https://github.com/{repo}/releases/download/{version}/{filename}", path, sha256)
+def release_asset(name, directory):
+    """Download this host's pinned release asset, verify it, and return its path."""
+    pin = PINS[name]
+    arch = "arm64" if platform.machine() == "aarch64" else platform.machine()
+    asset = pin["assets"].get("any") or pin["assets"].get(arch)
+    if not asset:
+        fail(f"Unsupported architecture: {arch}")
+    path = Path(directory) / asset["name"]
+    download_verified(f"https://github.com/{pin['repo']}/releases/download/{pin['version']}/{asset['name']}", path, asset["sha256"])
+    return path
 
 
-def architecture(mapping):
-    arch = "arm64" if platform.machine() in ("aarch64", "arm64") else platform.machine()
-    if arch not in mapping:
-        fail(f"Unsupported architecture: {platform.machine()}")
-    return arch
-
-
-def extract_verified_tar(archive, destination):
-    with tarfile.open(archive) as tar:
-        if hasattr(tarfile, "data_filter"):
-            tar.extractall(destination, filter="data")
-        else:
-            for member in tar.getmembers():
-                if member.name.startswith("/") or ".." in Path(member.name).parts or member.issym() or member.islnk():
-                    fail(f"Unsafe archive member: {member.name}")
-            tar.extractall(destination)
+def sudo_write(path, text):
+    run("sudo", "mkdir", "-p", str(Path(path).parent))
+    run("sudo", "tee", path, input=text.encode(), stdout=subprocess.DEVNULL)
 
 
 def link(args):
@@ -132,27 +121,20 @@ def install_neovim(_):
     if current and compatible_nvim(current):
         print("Neovim >= 0.12 is already installed")
         return
-    arch = architecture(NEOVIM_SHA256)
-    archive = f"nvim-linux-{arch}"
+    target = HOME / ".local/bin/nvim"
+    if target.exists() and not target.is_symlink():
+        fail("Refusing to overwrite an existing ~/.local/bin/nvim executable")
+    destination = HOME / ".local/share/neovim" / PINS["neovim"]["version"]
     with tempfile.TemporaryDirectory() as work:
-        tar_path = Path(work) / "nvim.tar.gz"
-        release_asset("neovim/neovim", NEOVIM_VERSION, archive + ".tar.gz", tar_path, NEOVIM_SHA256[arch])
-        extract_verified_tar(tar_path, work)
-        binary = Path(work) / archive / "bin/nvim"
-        if not compatible_nvim(str(binary)):
-            fail("Pinned Neovim release is older than 0.12")
-        first = run(str(binary), "--version", capture_output=True, text=True).stdout.splitlines()[0]
-        destination = HOME / ".local/share/neovim" / (first.replace(" ", "_").replace("/", "_") + f"-{arch}")
-        target = HOME / ".local/bin/nvim"
-        if target.exists() and not target.is_symlink():
-            fail("Refusing to overwrite an existing ~/.local/bin/nvim executable")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if not destination.exists():
-            shutil.copytree(Path(work) / archive, destination)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.unlink(missing_ok=True)
-        target.symlink_to(destination / "bin/nvim")
-        print(f"Installed Neovim in {destination}")
+        archive = release_asset("neovim", work)
+        destination.mkdir(parents=True, exist_ok=True)
+        run("tar", "-xzf", str(archive), "-C", str(destination), "--strip-components=1")
+    if not compatible_nvim(str(destination / "bin/nvim")):
+        fail("The pinned Neovim release is older than 0.12 or does not run on this host")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.unlink(missing_ok=True)
+    target.symlink_to(destination / "bin/nvim")
+    print(f"Installed Neovim in {destination}")
 
 
 def docker_macos(_):
@@ -173,12 +155,12 @@ def docker_macos(_):
     if not changes:
         print(f"  Docker Desktop settings already match the {profile} profile")
         return
-    running = run("pgrep", "-x", "Docker", check=False, stdout=subprocess.DEVNULL).returncode == 0 or run("pgrep", "-f", "Docker Desktop", check=False, stdout=subprocess.DEVNULL).returncode == 0
+    running = succeeds("pgrep", "-x", "Docker") or succeeds("pgrep", "-f", "Docker Desktop")
     if running:
         print("  quitting Docker Desktop before rewriting its settings...")
-        run("osascript", "-e", 'quit app "Docker"', check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        succeeds("osascript", "-e", 'quit app "Docker"')
         for _ in range(30):
-            if run("pgrep", "-f", "Docker Desktop", check=False, stdout=subprocess.DEVNULL).returncode != 0:
+            if not succeeds("pgrep", "-f", "Docker Desktop"):
                 break
             time.sleep(1)
         else:
@@ -197,27 +179,24 @@ def docker_macos(_):
 
 
 def ollama_macos(_):
-    source = ROOT / "ollama/ollama.env"
-    if not source.is_file():
-        fail(f"No Ollama config at {source}")
     app = OLLAMA_APP
     if not shutil.which("ollama") and not app.is_dir():
         print("  Ollama not found — skipping (brew install --cask ollama)")
         return
-    values = ollama_env_values(ROOT, ram_profile())
+    values = ollama_env_values(ram_profile())
     database = HOME / "Library/Application Support/Ollama/db.sqlite"
-    context = values.get("OLLAMA_CONTEXT_LENGTH")
+    context = values["OLLAMA_CONTEXT_LENGTH"]
     current_context = None
-    if context and database.is_file():
+    if database.is_file():
         with closing(sqlite3.connect(database)) as db:
             row = db.execute("select context_length from settings limit 1").fetchone()
             current_context = str(row[0]) if row else None
     needs_update = current_context is not None and current_context != context
-    running = run("pgrep", "-x", "Ollama", check=False, stdout=subprocess.DEVNULL).returncode == 0
+    running = succeeds("pgrep", "-x", "Ollama")
     if running and needs_update:
         print("  quitting Ollama.app before reconfiguring...")
-        if run("osascript", "-e", 'quit app "Ollama"', check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-            run("pkill", "-x", "Ollama", check=False)
+        if not succeeds("osascript", "-e", 'quit app "Ollama"'):
+            succeeds("pkill", "-x", "Ollama")
         time.sleep(3)
     for key, value in values.items():
         run("launchctl", "setenv", key, value)
@@ -228,7 +207,7 @@ def ollama_macos(_):
     if not env_path.exists() or env_path.read_text() != env_text:
         env_path.write_text(env_text)
         print("  wrote ~/.ollama/dotfiles.env (sourced by ~/.zshrc)")
-    if context and database.is_file():
+    if database.is_file():
         if current_context is None:
             print("  Ollama.app has no settings row yet (finish its first-run setup, then re-run)", file=sys.stderr)
         elif needs_update:
@@ -239,7 +218,7 @@ def ollama_macos(_):
             print(f"  Ollama.app context length {current_context} -> {context} (backup at db.sqlite.bak)")
         else:
             print(f"  Ollama.app context length already {context}")
-    elif context:
+    else:
         print("  Ollama.app settings store not found; context length applies only to a shell-started 'ollama serve'")
     if app.is_dir():
         if not running or needs_update:
@@ -258,7 +237,8 @@ def install_homebrew(_):
         return
     with tempfile.TemporaryDirectory() as work:
         script = Path(work) / "install.sh"
-        download_verified(f"https://raw.githubusercontent.com/Homebrew/install/{BREW_COMMIT}/install.sh", script, BREW_SHA256)
+        pin = PINS["homebrew"]
+        download_verified(f"https://raw.githubusercontent.com/Homebrew/install/{pin['commit']}/install.sh", script, pin["sha256"])
         run("/bin/bash", str(script))
 
 
@@ -292,51 +272,30 @@ def install_pi():
 
 
 def install_ollama_binary():
-    arch = architecture(OLLAMA_SHA256)
-    name = f"ollama-linux-{'amd64' if arch == 'x86_64' else 'arm64'}.tar.zst"
     with tempfile.TemporaryDirectory() as work:
-        archive = Path(work) / name
-        release_asset("ollama/ollama", OLLAMA_VERSION, name, archive, OLLAMA_SHA256[arch])
-        run("sudo", "tar", "--zstd", "-xf", str(archive), "-C", "/usr/local")
-    if run("id", "ollama", check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        run("sudo", "tar", "--zstd", "-xf", str(release_asset("ollama", work)), "-C", "/usr/local")
+    if not succeeds("id", "ollama"):
         run("sudo", "useradd", "--system", "--user-group", "--create-home", "--home-dir", "/usr/share/ollama", "--shell", "/usr/sbin/nologin", "ollama")
     for group in ("render", "video"):
-        if run("getent", "group", group, check=False, stdout=subprocess.DEVNULL).returncode == 0:
+        if succeeds("getent", "group", group):
             run("sudo", "usermod", "-aG", group, "ollama")
     service = "[Unit]\nDescription=Ollama Service\nAfter=network-online.target\n\n[Service]\nExecStart=/usr/local/bin/ollama serve\nUser=ollama\nGroup=ollama\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n"
-    run("sudo", "tee", "/etc/systemd/system/ollama.service", input=service.encode(), stdout=subprocess.DEVNULL)
+    sudo_write("/etc/systemd/system/ollama.service", service)
     run("sudo", "systemctl", "daemon-reload")
     run("sudo", "systemctl", "enable", "--now", "ollama")
 
 
 def install_lazydocker_binary():
-    arch = architecture(LAZYDOCKER_SHA256)
-    name = f"lazydocker_{LAZYDOCKER_VERSION}_Linux_{arch}.tar.gz"
-    target = HOME / ".local/bin/lazydocker"
     with tempfile.TemporaryDirectory() as work:
-        archive = Path(work) / name
-        release_asset("jesseduffield/lazydocker", f"v{LAZYDOCKER_VERSION}", name, archive, LAZYDOCKER_SHA256[arch])
-        with tarfile.open(archive) as tar:
-            binary = tar.extractfile("lazydocker")
-            if binary is None:
-                fail("Lazydocker archive has no binary")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as output:
-                staged = Path(output.name)
-                shutil.copyfileobj(binary, output)
-            try:
-                staged.chmod(0o755)
-                staged.replace(target)
-            finally:
-                staged.unlink(missing_ok=True)
+        run("tar", "-xzf", str(release_asset("lazydocker", work)), "-C", work, "lazydocker")
+        run("install", "-D", "-m", "755", f"{work}/lazydocker", str(HOME / ".local/bin/lazydocker"))
 
 
 def cli_tools(_):
-    zsh = Path(os.environ.get("ZSH", HOME / ".oh-my-zsh"))
-    if not (zsh / "oh-my-zsh.sh").is_file():
-        zsh.parent.mkdir(parents=True, exist_ok=True)
-        run("git", "clone", "--no-checkout", "https://github.com/ohmyzsh/ohmyzsh.git", str(zsh))
-        run("git", "-C", str(zsh), "checkout", "--detach", ZSH_COMMIT)
+    if not (OH_MY_ZSH / "oh-my-zsh.sh").is_file():
+        OH_MY_ZSH.parent.mkdir(parents=True, exist_ok=True)
+        run("git", "clone", "--no-checkout", "https://github.com/ohmyzsh/ohmyzsh.git", str(OH_MY_ZSH))
+        run("git", "-C", str(OH_MY_ZSH), "checkout", "--detach", PINS["oh-my-zsh"]["commit"])
     if not shutil.which("fd") and shutil.which("fdfind"):
         target = HOME / ".local/bin/fd"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -344,32 +303,19 @@ def cli_tools(_):
             target.symlink_to(shutil.which("fdfind"))
     if not pi_updatable():
         install_pi()
-    if not shutil.which("ollama"):
-        if platform.system() == "Darwin":
-            fail("Install Ollama with: brew install --cask ollama")
-        install_ollama_binary()
-    if not shutil.which("lazydocker"):
-        if platform.system() == "Darwin":
-            run("brew", "install", "lazydocker")
-        else:
+    if platform.system() == "Linux":  # Homebrew installs these on macOS
+        if not shutil.which("ollama"):
+            install_ollama_binary()
+        if not shutil.which("lazydocker"):
             install_lazydocker_binary()
 
 
 def install_compose(_):
-    if run("docker", "compose", "version", check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+    if succeeds("docker", "compose", "version"):
         print("  ✓ docker compose already installed")
         return
-    target = HOME / ".docker/cli-plugins/docker-compose"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    arch = architecture(COMPOSE_SHA256)
-    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as handle:
-        temporary = Path(handle.name)
-    try:
-        release_asset("docker/compose", COMPOSE_VERSION, f"docker-compose-linux-{arch}", temporary, COMPOSE_SHA256[arch])
-        temporary.chmod(0o755)
-        temporary.replace(target)
-    finally:
-        temporary.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory() as work:
+        run("install", "-D", "-m", "755", str(release_asset("compose", work)), str(HOME / ".docker/cli-plugins/docker-compose"))
     run("docker", "compose", "version")
 
 
@@ -380,14 +326,12 @@ def install_fonts(_):
     elif platform.system() == "Darwin":
         run("brew", "install", "--cask", "font-jetbrains-mono-nerd-font")
     else:
-        fonts_root = HOME / ".local/share/fonts"
-        destination = fonts_root / "JetBrainsMonoNerdFont"
+        destination = HOME / ".local/share/fonts/JetBrainsMonoNerdFont"
         with tempfile.TemporaryDirectory() as work:
-            archive = Path(work) / "JetBrainsMono.tar.xz"
-            release_asset("ryanoasis/nerd-fonts", FONT_VERSION, "JetBrainsMono.tar.xz", archive, FONT_SHA256)
+            archive = release_asset("font", work)
             destination.mkdir(parents=True, exist_ok=True)
             run("tar", "-xJf", str(archive), "-C", str(destination))
-        run("fc-cache", "-f", str(fonts_root), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        succeeds("fc-cache", "-f", str(destination.parent))
         print(f"  ✓ JetBrainsMono Nerd Font -> {destination}")
 
 
@@ -395,22 +339,14 @@ def install_ollama(_):
     if platform.system() == "Darwin":
         ollama_macos(None)
         return
-    if platform.system() != "Linux":
-        print(f"  ⚠ skipping Ollama tuning (unsupported OS: {platform.system()})")
-        return
     profile = ram_profile()
-    override = ollama_systemd_override(profile)
     service = (ROOT / "ollama/ollama-warm-model.service").read_text()
     service = service.replace("__USER__", getpass.getuser()).replace("__REPO_DIR__", str(ROOT))
-    env_text = render_ollama_env(ollama_env_values(ROOT, profile))
-    sysctl = ROOT / "ollama/ollama.sysctl"
-    run("sudo", "cp", str(sysctl), "/etc/sysctl.d/60-ollama.conf")
+    run("sudo", "cp", str(ROOT / "ollama/ollama.sysctl"), "/etc/sysctl.d/60-ollama.conf")
     run("sudo", "sysctl", "-p", "/etc/sysctl.d/60-ollama.conf")
-    run("sudo", "install", "-d", "-m", "755", "/etc/ollama")
-    run("sudo", "tee", "/etc/ollama/dotfiles.env", input=env_text.encode(), stdout=subprocess.DEVNULL)
-    run("sudo", "mkdir", "-p", "/etc/systemd/system/ollama.service.d")
-    run("sudo", "tee", "/etc/systemd/system/ollama.service.d/override.conf", input=override.encode(), stdout=subprocess.DEVNULL)
-    run("sudo", "tee", "/etc/systemd/system/ollama-warm-model.service", input=service.encode(), stdout=subprocess.DEVNULL)
+    sudo_write("/etc/ollama/dotfiles.env", render_ollama_env(ollama_env_values(profile)))
+    sudo_write("/etc/systemd/system/ollama.service.d/override.conf", ollama_systemd_override(profile))
+    sudo_write("/etc/systemd/system/ollama-warm-model.service", service)
     run("sudo", "systemctl", "daemon-reload")
     run("sudo", "systemctl", "restart", "ollama")
     print("  ✓ Ollama and warm-model service installed")
@@ -420,15 +356,10 @@ def install_docker(_):
     if platform.system() == "Darwin":
         docker_macos(None)
         return
-    if platform.system() != "Linux":
-        print(f"  ⚠ skipping Docker tuning (unsupported OS: {platform.system()})")
-        return
-    if not shutil.which("docker") and run("systemctl", "list-unit-files", "docker.service", check=False,
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+    if not shutil.which("docker") and not succeeds("systemctl", "list-unit-files", "docker.service"):
         print("  ⚠ Docker not found — skipping (install it first)")
         return
     profile = ram_profile()
-    override = docker_systemd_override(profile)
     daemon_config = DOCKER_DAEMON_CONFIG
     settings = json.loads(daemon_config.read_text()) if daemon_config.exists() else {}
     if not isinstance(settings, dict):
@@ -442,9 +373,8 @@ def install_docker(_):
         staged.write_text(json.dumps(settings, indent=2) + "\n")
         run("dockerd", "--validate", "--config-file", str(staged))
         run("sudo", "install", "-m", "644", str(staged), str(daemon_config))
-    run("sudo", "mkdir", "-p", "/etc/systemd/system/docker.service.d")
-    run("sudo", "tee", "/etc/systemd/system/docker.service.d/override.conf", input=override.encode(), stdout=subprocess.DEVNULL)
-    run("sudo", "tee", "/etc/systemd/system/docker-workloads.slice", input=docker_slice(profile).encode(), stdout=subprocess.DEVNULL)
+    sudo_write("/etc/systemd/system/docker.service.d/override.conf", docker_systemd_override(profile))
+    sudo_write("/etc/systemd/system/docker-workloads.slice", docker_slice(profile))
     run("sudo", "systemctl", "daemon-reload")
     containers = run("docker", "ps", "-q", capture_output=True, text=True)
     if containers.stdout.strip():
@@ -457,175 +387,134 @@ def install_docker(_):
 def show_profile(_):
     profile = ram_profile()
     vram = gpu_vram_mib()
-    vram_line = f"\nGPU VRAM:       {vram} MiB" if vram is not None else ""
-    print(f"RAM profile:    {profile}{vram_line}\nCoding model:   {coding_model(profile, vram_mib=vram)}\nContext length: {ollama_context_length(profile)}")
+    print(f"RAM profile:    {profile}")
+    if vram is not None:
+        print(f"GPU VRAM:       {vram} MiB")
+    print(f"Coding model:   {coding_model(profile)}\nContext length: {ollama_context_length(profile)}")
     if platform.system() == "Darwin":
         vm = docker_desktop_settings(profile)
-        print(f"Ollama config:  ollama/ollama.env\nDocker config:  {vm['memoryMiB']} MiB VM / {vm['cpus']} CPUs")
-    else:
-        print(f"Ollama config:  ollama/ollama.env (+ ollama.service.d/override.conf)\nDocker config:  systemd {profile} override")
+        print(f"Docker config:  {vm['memoryMiB']} MiB VM / {vm['cpus']} CPUs")
 
 
 def doctor(_):
-    commands = ("git", "curl", "python3", "zsh", "rg", "fd", "jq", "make", "cc", "pkg-config",
-                "node", "npm", "unzip", "tar", "base64", "kitty", "mc", "pi", "ollama", "lazydocker", "fennel")
-    missing = False
-    for command in commands:
-        found = shutil.which(command) is not None
-        print(f"{'OK' if found else 'MISSING'} {command}")
-        missing |= not found
+    checks = {command: shutil.which(command) for command in (
+        "git", "curl", "python3", "zsh", "rg", "fd", "jq", "make", "cc", "pkg-config",
+        "node", "npm", "unzip", "tar", "kitty", "mc", "pi", "ollama", "lazydocker", "fennel")}
     nvim = shutil.which("nvim")
-    valid_nvim = bool(nvim and compatible_nvim(nvim))
-    print(f"{'OK' if valid_nvim else 'MISSING/OLD'} Neovim >= 0.12")
-    missing |= not valid_nvim
-    zsh = Path(os.environ.get("ZSH", HOME / ".oh-my-zsh")) / "oh-my-zsh.sh"
-    print(f"{'OK' if zsh.is_file() else 'MISSING'} Oh My Zsh")
-    missing |= not zsh.is_file()
-    docker = shutil.which("docker")
-    compose = bool(docker and run(docker, "compose", "version", check=False, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL).returncode == 0)
-    optional = platform.system() == "Darwin"
-    print(f"{'OK' if compose else 'OPTIONAL' if optional else 'MISSING'} Docker + Compose")
-    if missing or (not optional and not compose):
+    checks["Neovim >= 0.12"] = nvim and compatible_nvim(nvim)
+    checks["Oh My Zsh"] = (OH_MY_ZSH / "oh-my-zsh.sh").is_file()
+    compose = shutil.which("docker") and succeeds("docker", "compose", "version")
+    if compose or platform.system() != "Darwin":  # Docker Desktop is optional on macOS
+        checks["Docker + Compose"] = compose
+    for name, found in checks.items():
+        print(f"{'OK' if found else 'MISSING'} {name}")
+    if not all(checks.values()):
         fail("Missing tools; run make deps")
 
 
 def start_ollama():
-    if platform.system() == "Darwin":
-        try:
-            if run("open", "-a", "Ollama", check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
-                return
-        except OSError:
-            pass
-    subprocess.Popen([shutil.which("ollama") or "ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if platform.system() == "Darwin" and succeeds("open", "-a", "Ollama"):
+        return
+    subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-def model_current(model, profile=None):
+def model_current(model):
     try:
         template = api_json("/api/show", {"model": model}).get("template", "")
-        return all(marker in template for marker in coding_template_markers(profile))
-    except OSError:
+    except OSError:  # also what a missing model answers
         return False
+    return f'TEMPLATE """{template}"""' in MODELS[model]["modelfile"].read_text()
 
 
-def create_model(model, profile=None, **kwargs):
-    return run("ollama", "create", model, "-f", str(coding_modelfile(profile, ROOT)), **kwargs)
+def ensure_model(model):
+    """Build the model from its Modelfile when it is missing or its template is outdated."""
+    if model_current(model):
+        return
+    base, modelfile = MODELS[model]["base"], MODELS[model]["modelfile"]
+    if not has_model(base):
+        print(f"  pulling {base}...")
+        run("ollama", "pull", base)
+    print(f"  building {model} from {modelfile.name}...")
+    run("ollama", "create", model, "-f", str(modelfile))
 
 
-def use_model(args):
+def use_model(_):
     profile = ram_profile()
     model = coding_model(profile)
-    base_model = coding_base_model(profile)
-    modelfile = coding_modelfile(profile, ROOT)
-    keepalive = -1
     print(f"Setting up Ollama and pi-agent: {model} ({profile} profile)")
     if not shutil.which("ollama"):
         fail("Ollama not found — install it first.")
-    if args.dry_run:
-        if not api_ready():
-            print(f"  [DRY-RUN] Would start Ollama at {ollama_api()}")
-            print(f"  [DRY-RUN] Would ensure {model} is pulled and loaded (keep-alive {keepalive})")
-        else:
-            print(f"  {model} is present" if has_model(model)
-                  else f"  [DRY-RUN] Would ensure {base_model} is pulled and build {model} from {modelfile.name}")
-            print(f"  [DRY-RUN] Would load {model} (keep-alive {keepalive})")
-        print(f"  [DRY-RUN] Would configure pi-agent for {model}")
-        return
     if not api_ready():
         print(f"  Ollama not responding at {ollama_api()} — starting it...")
         start_ollama()
-        for _ in range(10):
+        for _attempt in range(10):
+            time.sleep(1)
             if api_ready():
                 break
-            time.sleep(1)
-    if not api_ready():
-        fail(f"Ollama unreachable at {ollama_api()}")
-    print(f"  Ollama responding at {ollama_api()}")
-    if not has_model(model) or not model_current(model, profile):
-        if not has_model(base_model):
-            print(f"  pulling {base_model}...")
-            run("ollama", "pull", base_model)
-        print(f"  building {model} from {modelfile.name}...")
-        create_model(model, profile)
-    print(f"  loading {model} (keep-alive {keepalive})...")
+        else:
+            fail(f"Ollama unreachable at {ollama_api()}")
+    ensure_model(model)
+    print(f"  loading {model}...")
     response = api_json("/api/chat", {
         "model": model,
         "messages": [],
         "stream": False,
         "think": False,
-        "keep_alive": keepalive,
+        "keep_alive": -1,
     }, timeout=900)
     if response.get("error"):
         fail(response["error"])
-    print(f"  {model} loaded")
-    pi_config.main([])
+    pi_config.main()
 
 
-def verify_model(args):
-    profile = ram_profile()
-    models = [coding_model(profile)]
-    base_model = coding_base_model(profile)
+def verify_model(_):
+    model = coding_model(ram_profile())
+    ensure_model(model)
     prompt = "Create hello.c in the current directory: a C program that prints Hello, World! Then compile it with `cc hello.c -o hello` and run ./hello. Use your tools to do this; do not just show me the code."
-    print(f"\n{'MODEL':22} {'WROTE':8} {'COMPILES':10} {'RUNS':9} VERDICT")
-    print("-" * 70)
-    failed = False
-    for model in models:
-        if not has_model(model):
-            print(f"  creating {model}...", file=sys.stderr)
-            if not has_model(base_model) and run("ollama", "pull", base_model, check=False,
-                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-                print(f"{model:22} {'-':8} {'-':10} {'-':9} PULL FAILED")
-                failed = True
-                continue
-            if create_model(model, profile, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-                print(f"{model:22} {'-':8} {'-':10} {'-':9} CREATE FAILED")
-                failed = True
-                continue
-        work = Path(tempfile.mkdtemp())
-        with (work / "pi.log").open("w") as log:
-            run("pi", "-p", "--no-mcp", "--provider", "ollama", "--model", model, "--no-session", "-nc", prompt,
-                cwd=work, stdout=log, stderr=subprocess.STDOUT, check=False)
-        source = next((p for p in sorted(work.glob("*.c")) if p.stat().st_size), None)
-        wrote = source is not None
-        compiles = runs = False
-        if source:
-            with (work / "cc.log").open("w") as log:
-                compiles = run(os.environ.get("CC", "cc"), "-std=c11", "-Wall", str(source), "-o", str(work / "verify.bin"),
-                               stdout=log, stderr=subprocess.STDOUT, check=False).returncode == 0
-            if compiles:
-                result = run(str(work / "verify.bin"), check=False, capture_output=True, text=True)
-                runs = result.returncode == 0 and "hello" in result.stdout.lower()
-        verdict = "PASS" if runs else "FAIL"
-        print(f"{model:22} {('yes' if wrote else 'no'):8} {('yes' if compiles else 'no'):10} {('yes' if runs else 'no'):9} {verdict}")
-        if runs:
-            shutil.rmtree(work)
-        else:
-            failed = True
-            print(f"    artifacts: {work}", file=sys.stderr)
-    if failed:
-        fail("Model verification failed")
+    work = Path(tempfile.mkdtemp())
+    with (work / "pi.log").open("w") as log:
+        run("pi", "-p", "--no-mcp", "--provider", "ollama", "--model", model, "--no-session", "-nc", prompt,
+            cwd=work, stdout=log, stderr=subprocess.STDOUT, check=False)
+    source = next((path for path in sorted(work.glob("*.c")) if path.stat().st_size), None)
+    if not source:
+        fail(f"{model} wrote no C program; see {work}")
+    binary = work / "verify.bin"
+    if run(os.environ.get("CC", "cc"), "-std=c11", "-Wall", str(source), "-o", str(binary), check=False).returncode:
+        fail(f"{model} wrote a program that does not compile; see {work}")
+    result = run(str(binary), check=False, capture_output=True, text=True)
+    if result.returncode or "hello" not in result.stdout.lower():
+        fail(f"{model} wrote a program that does not print Hello; see {work}")
+    shutil.rmtree(work)
+    print(f"  ✓ {model} wrote a C program that compiles and runs")
 
 
-def main(argv=None):
+COMMANDS = {
+    "install-homebrew": install_homebrew,
+    "install-neovim": install_neovim,
+    "install-cli-tools": cli_tools,
+    "install-compose": install_compose,
+    "install-fonts": install_fonts,
+    "install-ollama": install_ollama,
+    "install-docker": install_docker,
+    "install-pi": pi_config.main,
+    "use-model": use_model,
+    "verify-model": verify_model,
+    "ram-profile": show_profile,
+    "doctor": doctor,
+}
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, func in (("install-homebrew", install_homebrew), ("install-neovim", install_neovim), ("install-cli-tools", cli_tools),
-                       ("install-compose", install_compose),
-                       ("install-fonts", install_fonts), ("install-ollama", install_ollama),
-                       ("install-docker", install_docker), ("show-profile", show_profile),
-                       ("doctor", doctor)):
+    for name, func in COMMANDS.items():
         commands.add_parser(name).set_defaults(func=func)
     p = commands.add_parser("install-link")
     p.add_argument("policy", choices=("skip", "backup"))
     p.add_argument("source")
     p.add_argument("target")
     p.set_defaults(func=link)
-    p = commands.add_parser("use-model")
-    p.add_argument("-n", "--dry-run", action="store_true")
-    p.set_defaults(func=use_model)
-    p = commands.add_parser("verify-model")
-    p.set_defaults(func=verify_model)
-    args = parser.parse_args(argv)
+    args = parser.parse_args()
     args.func(args)
 
 

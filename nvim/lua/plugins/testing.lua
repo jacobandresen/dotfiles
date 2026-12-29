@@ -1,7 +1,6 @@
 return {
   {
     "nvim-neotest/neotest",
-    lazy = true,
     dependencies = {
       "nvim-neotest/nvim-nio",
       "nvim-treesitter/nvim-treesitter",
@@ -32,9 +31,7 @@ return {
       python.name = "Python"
       python.filter_dir = testing.filter_dir
       return {
-        consumers = {
-          workspace = testing.consumer,
-        },
+        consumers = { workspace = testing.consumer },
         adapters = {
           require("util.dotnet_test"),
           python,
@@ -47,7 +44,6 @@ return {
         discovery = { concurrent = 2, filter_dir = testing.discovery_filter_dir },
         summary = {
           animated = false,
-          count = true,
           open = testing.open_summary,
           mappings = {
             run = { "r", "<leader>tr" },
@@ -55,11 +51,9 @@ return {
             output = { "o", "<leader>to" },
           },
         },
-        output = { enabled = true, open_on_run = false },
-        output_panel = { enabled = true, open = "botright split | resize 12" },
+        output = { open_on_run = false },
+        output_panel = { open = "botright split | resize 12" },
         floating = { border = "rounded", max_width = 0.85, max_height = 0.75 },
-        status = { signs = true, virtual_text = false },
-        quickfix = { open = false },
       }
     end,
     config = function(_, opts)

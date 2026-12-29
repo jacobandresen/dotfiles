@@ -1,142 +1,41 @@
 #!/usr/bin/env python3
-"""Load and update pinned dependency hashes."""
+"""Pinned downloads (hashes.json); run this file to move Ollama and Docker Compose to their latest release."""
 
-import hashlib
 import json
 from pathlib import Path
-import platform
 import re
 import sys
-import tempfile
-import urllib.error
 import urllib.request
 
 HASHES_FILE = Path(__file__).with_name("hashes.json")
-DEPENDENCY_HASHES = json.loads(HASHES_FILE.read_text())
+PINS = json.loads(HASHES_FILE.read_text())
 
 
-def log(message):
-    print(f"[deps] {message}")
-
-
-def fetch(url, timeout=30):
-    request = urllib.request.Request(url, headers={"User-Agent": "dotfiles-dependency-updater"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read()
-
-
-def latest(repo):
-    log(f"checking latest release: {repo}")
-    return json.loads(fetch(f"https://api.github.com/repos/{repo}/releases/latest"))["tag_name"]
-
-
-def sha256(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def hash_asset(repo, tag, name, temporary):
-    log(f"fetching hash for {repo}/{tag}/{name}")
-    release = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases/tags/{tag}"))
-    for asset in release.get("assets", []):
-        if asset["name"] == name and asset.get("digest", "").startswith("sha256:"):
-            digest = asset["digest"][len("sha256:") :]
-            if re.fullmatch(r"[0-9a-f]{64}", digest):
-                log(f"using upstream digest for {name}: {digest}")
-                return digest
-
-    log(f"no upstream digest; downloading and hashing {name}")
-    path = temporary / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(fetch(f"https://github.com/{repo}/releases/download/{tag}/{name}", timeout=180))
-    digest = sha256(path)
-    log(f"verified {name} ({path.stat().st_size} bytes): {digest}")
-    return digest
-
-
-def replace_constant(text, key, value):
-    updated, count = re.subn(
-        rf"^{re.escape(key)}\s*=\s*[^\n]+",
-        f"{key} = {value}",
-        text,
-        count=1,
-        flags=re.MULTILINE,
-    )
-    if count != 1:
-        raise RuntimeError(f"could not update {key}")
-    return updated
-
-
-def validate(text, hashes):
-    keys = (
-        "OLLAMA_VERSION", "OLLAMA_SHA256", "COMPOSE_VERSION", "COMPOSE_SHA256",
-    )
-    missing = [key for key in keys if not re.search(rf"^{key}\s*=", text, re.MULTILINE)]
-    if missing:
-        raise RuntimeError(f"updated file is missing install constants: {' '.join(missing)}")
-    required = ("neovim", "ollama", "lazydocker", "compose", "font", "homebrew")
-    if any(key not in hashes for key in required):
-        raise RuntimeError("dependency hash file is missing required entries")
-    if any(not re.fullmatch(r"[0-9a-f]{64}", digest)
-           for value in hashes.values()
-           for digest in (value.values() if isinstance(value, dict) else [value])
-           if not isinstance(digest, dict)):
-        raise RuntimeError("dependency hash file contains an invalid SHA-256 digest")
-
+def latest_release(repo):
+    request = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest",
+                                     headers={"User-Agent": "dotfiles-dependency-updater"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
 
 
 def main():
-    system = platform.system()
-    if system == "Darwin":
-        host_platform = "macOS"
-    elif system == "Linux":
-        host_platform = "Linux (Arch/Debian/Ubuntu)"
-    else:
-        raise RuntimeError(f"unsupported platform: {system}; Makefile supports macOS, Arch, Debian, and Ubuntu")
-    log(f"host platform: {host_platform}")
-
-    file = Path(sys.argv[1] if len(sys.argv) > 1 else "scripts/dotfiles.py")
-    hashes_file = HASHES_FILE
-    log(f"updating {file}")
-    report = []
-    with tempfile.TemporaryDirectory() as directory:
-        temporary = Path(directory)
-
-        text = file.read_text()
-        hashes = json.loads(hashes_file.read_text())
-
-        ollama_tag = latest("ollama/ollama")
-        ollama_hashes = [
-            hash_asset("ollama/ollama", ollama_tag, name, temporary)
-            for name in ("ollama-linux-amd64.tar.zst", "ollama-linux-arm64.tar.zst")
-        ]
-        text = replace_constant(text, "OLLAMA_VERSION", repr(ollama_tag))
-        hashes["ollama"] = {"x86_64": ollama_hashes[0], "arm64": ollama_hashes[1]}
-        report.append(f"ollama={ollama_tag} hashes={','.join(ollama_hashes)}")
-
-        compose_tag = latest("docker/compose")
-        compose_hashes = [
-            hash_asset("docker/compose", compose_tag, name, temporary)
-            for name in ("docker-compose-linux-x86_64", "docker-compose-linux-aarch64")
-        ]
-        text = replace_constant(text, "COMPOSE_VERSION", repr(compose_tag))
-        hashes["compose"] = {"x86_64": compose_hashes[0], "aarch64": compose_hashes[1]}
-        report.append(f"compose={compose_tag} hashes={','.join(compose_hashes)}")
-
-        validate(text, hashes)
-        file.write_text(text)
-        hashes_file.write_text(json.dumps(hashes, indent=2) + "\n")
-
-    print("\n".join(report))
-    log("dependency update complete")
+    pins = json.loads(HASHES_FILE.read_text())
+    for name in ("ollama", "compose"):
+        pin = pins[name]
+        release = latest_release(pin["repo"])
+        digests = {asset["name"]: asset.get("digest") or "" for asset in release["assets"]}
+        pin["version"] = release["tag_name"]
+        for asset in pin["assets"].values():
+            digest = re.fullmatch(r"sha256:([0-9a-f]{64})", digests.get(asset["name"], ""))
+            if not digest:
+                raise RuntimeError(f"{pin['repo']} {pin['version']} has no SHA-256 digest for {asset['name']}")
+            asset["sha256"] = digest[1]
+        print(f"{name} {pin['version']}")
+    HASHES_FILE.write_text(json.dumps(pins, indent=2) + "\n")
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, KeyError, RuntimeError, urllib.error.URLError, json.JSONDecodeError) as error:
-        print(f"error: {error}", file=sys.stderr)
-        raise SystemExit(1)
+    except (OSError, KeyError, ValueError, RuntimeError) as error:
+        sys.exit(f"error: {error}")

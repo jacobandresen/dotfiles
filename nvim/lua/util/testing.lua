@@ -2,7 +2,7 @@
 local project = require("util.project")
 local M = {}
 local client
-local scanned, scanning = {}, {}
+local scanned = {}
 
 local excluded = {
   node_modules = true, bin = true, obj = true, dist = true, build = true,
@@ -71,10 +71,8 @@ function M.node_adapter(runner)
     local dir = assert(root(path), "No " .. runner .. " project for " .. path)
     return node_config(dir, runner) or (runner == "vitest" and node_config(dir, "vite") or nil)
   end
-  local cmd_opt = runner == "vitest" and "vitestCommand" or "jestCommand"
-  local opts = runner == "vitest" and { cwd = root, vitestConfigFile = config } or { cwd = root, jestConfigFile = config }
-  opts[cmd_opt] = runner
-  local adapter = require("neotest-" .. runner)(opts)
+  local cmd_opt = runner .. "Command"
+  local adapter = require("neotest-" .. runner)({ cwd = root, [cmd_opt] = runner, [runner .. "ConfigFile"] = config })
   adapter.name = runner == "vitest" and "Vitest" or "Jest"
   adapter.root = root
   adapter.filter_dir = M.filter_dir
@@ -305,17 +303,17 @@ function M.find_tests(root)
   return paths
 end
 
-function M.discover(root)
-  root = vim.fs.normalize(vim.fn.fnamemodify(root or vim.fn.getcwd(), ":p"))
-  if not client or scanning[root] or scanned[root] then return end
-  scanning[root] = true
+local function discover()
+  local root = vim.fs.normalize(vim.fn.getcwd())
+  if not client or scanned[root] then return end
+  scanned[root] = true
   require("nio").run(function()
     local ok, err = xpcall(function()
       for _, path in ipairs(M.find_tests(root)) do client:get_position(path) end
-      scanned[root] = true
     end, debug.traceback)
-    scanning[root] = nil
-    if not ok then vim.schedule(function() vim.notify(err, vim.log.levels.ERROR, { title = "Test discovery" }) end) end
+    if ok then return end
+    scanned[root] = nil -- try again next time
+    vim.schedule(function() vim.notify(err, vim.log.levels.ERROR, { title = "Test discovery" }) end)
   end)
 end
 
@@ -350,7 +348,7 @@ function M.toggle_summary()
     end
   end
   neotest.summary.open()
-  M.discover()
+  discover()
 end
 
 local function file_adapter(path)

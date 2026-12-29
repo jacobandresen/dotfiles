@@ -62,7 +62,7 @@ function M.find(root)
       if url then found[base .. " " .. name] = url end
     end
   end
-  for _, csproj in ipairs(project.files(root, { "*.csproj" })) do
+  for _, csproj in ipairs(project.files(root, "*.csproj")) do
     local dir = vim.fs.dirname(csproj)
     strings(dir .. "/appsettings.json", dir)
     strings(dir .. "/appsettings.Development.json", dir)

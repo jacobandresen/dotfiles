@@ -174,7 +174,8 @@ local function debug_strategy(spec)
     local chunk = next_chunk()
     while chunk do
       text = text .. chunk
-      local pid = text:match("Process Id: (%d+)")      if pid then
+      local pid = text:match("Process Id: (%d+)")
+      if pid then
         nio.scheduler()
         return attach(tonumber(pid), spec.cwd)
       end

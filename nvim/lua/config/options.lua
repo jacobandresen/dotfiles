@@ -37,10 +37,6 @@ vim.api.nvim_create_autocmd({ "UIEnter", "TermResponse" }, {
 })
 vim.schedule(sync_clipboard)
 
-if vim.g.neovide then
-  vim.o.guifont = "JetBrainsMono Nerd Font:h14"
-end
-
 -- Filetypes are registered here rather than in autocmds.lua, which LazyVim
 -- loads lazily - too late for a file already open at startup.
 vim.filetype.add({

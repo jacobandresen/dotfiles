@@ -8,9 +8,8 @@ unified `<leader>d` debugging, Neotest, and Dadbod SQL tools.
 
 - **Inline ghost text (`vim.lsp.inline_completion`)**: uses Neovim 0.12's built-in inline
   completion with GitHub Copilot when installed (`:MasonInstall copilot-language-server`) and
-  signed in (`:LspCopilotSignIn` in a Git project file), keeping local Ollama's single slot
-  100% dedicated to `pi`. Copilot never attaches outside Git repositories, to query results,
-  or to secret files (`.env*`, `appsettings*.json`, keys).
+  signed in (`:LspCopilotSignIn` in a Git project file). Copilot never attaches outside Git
+  repositories, to query results, or to secret files (`.env*`, `appsettings*.json`, keys).
   Keys: `<A-a>` accept all, `<A-l>` line, `<A-w>` word, `<A-[>` / `<A-]>` cycle, `<A-e>` dismiss, `Space u g` toggle.
 - **Coding agent (`pi` + `taskbay.nvim`)**: started with `--no-mcp` and the Tokyo Night Storm
   theme (`themes/pi-tokyo-night-storm.json`); `F6` or `Space a p` shows/hides the current tab's
@@ -75,19 +74,14 @@ to SQL buffers automatically. Saving SQL never executes it.
 
 ## Dependencies
 
-External tools expected on `$PATH` (plugins update via `:Lazy update`; LSP/DAP/formatter
-packages install via Mason):
+External tools expected on `$PATH` (Mason installs the language servers, debuggers and
+formatters named in `lua/plugins/`):
 
 - **Core & AI**: Neovim >= 0.12, `git`, `rg`, `fd`, `jq`, JetBrainsMono Nerd Font Mono,
   `lazydocker`, `pi` & `git-pi`, Ollama (`mellum` / `ministral`), optional `gh`
 - **Toolchains**: Rust (`cargo`, `rustc`, `rustfmt`), Go (`go`), .NET SDK (`dotnet`),
   Python 3 (`pytest`/`unittest`), Node.js (22+ for `node:test`), Chromium/Chrome/Edge
   (browser DAP), database CLI clients (`psql`, `sqlite3`, `mysql`, `sqlcmd`)
-- **Mason**: `clangd`, `gopls`, `eslint`, `biome`, `helm-ls`,
-  `docker-language-server`, `pyright`, `ruff`, `jdtls`, `lua-language-server`, `vtsls`
-  (TS 7+ uses native `tsc --lsp`), `roslyn-language-server`, `rust-analyzer`, `netcoredbg`,
-  `codelldb`, `js-debug-adapter`, `prettier`, `clang-format`, `goimports`, `csharpier`,
-  `stylua`, `shfmt` (`copilot-language-server` is opt-in via `:MasonInstall`)
 
 ## Verification
 

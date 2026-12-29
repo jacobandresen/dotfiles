@@ -1,10 +1,8 @@
-# Ministral 3 3B (Mistral AI, Apache 2.0) for 8 GB hosts: the upstream
-# chat/tool template, plus a fill-in-the-middle branch when a request carries a
-# prompt or suffix (Neovim inline completion through /v1/completions).
-# make use-model builds the local "ministral" model from this file on 8 GB hosts.
+# Ministral 3 3B (Mistral AI, Apache 2.0) for hosts with little RAM or VRAM: the upstream
+# chat/tool template with a one-line default system prompt.
+# make use-model builds the local "ministral" model from this file on those hosts.
 FROM ministral-3:3b
-TEMPLATE """{{- if or .Suffix .Prompt }}[SYSTEM_PROMPT]You are a code completion engine. Return ONLY the exact code to insert at <CURSOR> between the prefix and suffix. Never repeat the prefix or suffix. Never output markdown fences or explanations.[/SYSTEM_PROMPT][INST]{{ .Prompt }}<CURSOR>{{ .Suffix }}[/INST]
-{{- else }}{{- $lastUserIndex := -1 }}
+TEMPLATE """{{- $lastUserIndex := -1 }}
 {{- $hasSystemPrompt := false }}
 {{- range $index, $_ := .Messages }}
 {{- if eq .Role "user" }}{{ $lastUserIndex = $index }}{{ end }}
@@ -27,7 +25,6 @@ TEMPLATE """{{- if or .Suffix .Prompt }}[SYSTEM_PROMPT]You are a code completion
 {{- end }}</s>
 {{- end }}
 {{- else if eq .Role "tool" }}[TOOL_RESULTS]{{ .Content }}[/TOOL_RESULTS]
-{{- end }}
 {{- end }}
 {{- end }}"""
 PARSER ministral

@@ -18,35 +18,20 @@ local function browser()
   end
 end
 
-local function launch_program(name, adapter, prompt, dir)
-  return {
-    name = name,
-    type = adapter,
-    request = "launch",
-    program = function()
-      local ok, path = pcall(vim.fn.input, {
-        prompt = prompt,
-        default = vim.fn.getcwd() .. dir,
-        completion = "file",
-        cancelreturn = "",
-      })
-      if not ok then
-        if not tostring(path):match("Vim:Interrupt") then
-          vim.notify("Cannot select debug target: " .. tostring(path), vim.log.levels.ERROR)
-        end
-        return require("dap").ABORT
-      end
-      if path == "" then return require("dap").ABORT end
-      path = vim.fn.fnamemodify(vim.fn.expand(path), ":p")
-      if vim.fn.filereadable(path) ~= 1 then
-        vim.notify("Debug target is not a readable file: " .. path, vim.log.levels.WARN)
-        return require("dap").ABORT
-      end
-      return path
-    end,
-    cwd = "${workspaceFolder}",
-    stopOnEntry = false,
-  }
+-- Asks for the executable to debug; cancelling or an unreadable path aborts the launch.
+local function pick_executable()
+  local abort = require("dap").ABORT
+  local ok, path = pcall(vim.fn.input, {
+    prompt = "Executable: ", default = vim.fn.getcwd() .. "/", completion = "file", cancelreturn = "",
+  })
+  if not ok and not tostring(path):match("Vim:Interrupt") then
+    vim.notify("Cannot select debug target: " .. tostring(path), vim.log.levels.ERROR)
+  end
+  if not ok or path == "" then return abort end
+  path = vim.fn.fnamemodify(vim.fn.expand(path), ":p")
+  if vim.fn.filereadable(path) == 1 then return path end
+  vim.notify("Debug target is not a readable file: " .. path, vim.log.levels.WARN)
+  return abort
 end
 
 local function is_dotnet_program(csproj)
@@ -79,7 +64,7 @@ local launch_dotnet = setmetatable({ name = "Launch project", type = "coreclr", 
     end
     local root = project.current()
     if not root then return fail("No .NET project here") end
-    local candidates = vim.tbl_filter(is_dotnet_program, project.files(root, { "*.csproj" }))
+    local candidates = vim.tbl_filter(is_dotnet_program, project.files(root, "*.csproj"))
     if #candidates == 0 then return fail("No runnable .NET project in " .. root) end
 
     local function build_and_run(csproj)
@@ -184,7 +169,10 @@ return {
         executable = { command = mason .. "/bin/codelldb", args = { "--port", "${port}" } },
       }
       local lldb_attach = { name = "Attach to process", type = "codelldb", request = "attach", pid = pick_process, cwd = "${workspaceFolder}" }
-      dap.configurations.c = { launch_program("Launch", "codelldb", "Executable: ", "/"), lldb_attach }
+      dap.configurations.c = {
+        { name = "Launch", type = "codelldb", request = "launch", program = pick_executable, cwd = "${workspaceFolder}" },
+        lldb_attach,
+      }
       dap.configurations.cpp = dap.configurations.c
       dap.configurations.rust = { lldb_attach }
 
@@ -219,7 +207,6 @@ return {
           request = "launch",
           program = "${file}",
           cwd = "${workspaceFolder}",
-          sourceMaps = true,
           resolveSourceMapLocations = { "${workspaceFolder}/**", "!**/node_modules/**" },
         },
         {
@@ -228,7 +215,6 @@ return {
           request = "attach",
           processId = pick_process,
           cwd = "${workspaceFolder}",
-          sourceMaps = true,
         },
         {
           name = "Launch Chrome",
@@ -237,7 +223,6 @@ return {
           url = function() return vim.fn.input("URL: ", "http://localhost:3000") end,
           runtimeExecutable = browser,
           webRoot = "${workspaceFolder}",
-          sourceMaps = true,
         },
       }
       for _, lang in ipairs({ "javascript", "typescript", "javascriptreact", "typescriptreact" }) do

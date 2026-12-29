@@ -19,6 +19,7 @@ export NVM_DIR="$HOME/.nvm"
 alias gdiff='git-pi diff'
 alias gwt='git-pi list'
 alias docker-compose='docker compose'
+alias vim='nvim'
 
 # Per-host development settings
 [ -r "$HOME/.zshrc.dev" ] && source "$HOME/.zshrc.dev"
@@ -35,9 +36,6 @@ for _ollama_env in "$HOME/.ollama/dotfiles.env" /etc/ollama/dotfiles.env; do
   fi
 done
 unset _ollama_env
-
-# Aliases
-alias vim="nvim"
 
 # Default editor (also what Midnight Commander's F4 uses, since its internal
 # editor is disabled in ~/.config/mc/ini).

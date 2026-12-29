@@ -17,9 +17,9 @@ eq({ { filename = "/shop/api/Program.cs", lnum = 5, col = 13, type = "E", text =
   project.dotnet_errors("  " .. line .. "\r\n  " .. line .. "\nBuild FAILED."))
 
 -- TypeScript 7 (tsc) vs older TypeScript / JS (vtsls) routing in plugins/lsp.lua
-local lsp_opts = { servers = {} }
+local servers
 for _, spec in ipairs(dofile("nvim/lua/plugins/lsp.lua")) do
-  if spec[1] == "neovim/nvim-lspconfig" then spec.opts(nil, lsp_opts) end
+  if spec[1] == "neovim/nvim-lspconfig" then servers = spec.opts.servers end
 end
 write("web/node_modules/typescript/package.json", '{ "version": "7.0.2" }')
 write("web/package.json", "{}")
@@ -29,7 +29,7 @@ local function matches(server, file)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_name(buf, file)
   local matched = false
-  lsp_opts.servers[server].root_dir(buf, function() matched = true end)
+  servers[server].root_dir(buf, function() matched = true end)
   vim.api.nvim_buf_delete(buf, { force = true })
   return matched
 end

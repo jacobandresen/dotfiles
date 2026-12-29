@@ -1,20 +1,75 @@
 {
   "neovim": {
-    "x86_64": "bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12",
-    "arm64": "30a7b798b35426f6d3197c6b780f6f3860125c14f8cc12d10df1d43e60aee4eb"
+    "repo": "neovim/neovim",
+    "version": "v0.12.7",
+    "assets": {
+      "x86_64": {
+        "name": "nvim-linux-x86_64.tar.gz",
+        "sha256": "bb488a65a18b75c4bf35f128ac91b962eab845ba0e89685f33609b70f6090a12"
+      },
+      "arm64": {
+        "name": "nvim-linux-arm64.tar.gz",
+        "sha256": "30a7b798b35426f6d3197c6b780f6f3860125c14f8cc12d10df1d43e60aee4eb"
+      }
+    }
   },
   "ollama": {
-    "x86_64": "1df9d6228bac5a22e420b242708c0d10e5b886db97bab99d446a41760f4e79af",
-    "arm64": "0ec632480057cef6300459d1fa7dbbb3fc188b9a7d56cd0b0a72d05927d90ecc"
+    "repo": "ollama/ollama",
+    "version": "v0.40.17",
+    "assets": {
+      "x86_64": {
+        "name": "ollama-linux-amd64.tar.zst",
+        "sha256": "1df9d6228bac5a22e420b242708c0d10e5b886db97bab99d446a41760f4e79af"
+      },
+      "arm64": {
+        "name": "ollama-linux-arm64.tar.zst",
+        "sha256": "0ec632480057cef6300459d1fa7dbbb3fc188b9a7d56cd0b0a72d05927d90ecc"
+      }
+    }
   },
   "lazydocker": {
-    "x86_64": "c47e6f4b61debde5422183c7eb446a704a92c58b4c35bbd128c722d8bf269a86",
-    "arm64": "0fcf85b736895f46daa38eec5871ef1ca3d1e38b20201b2811b26258faccf1c7"
+    "repo": "jesseduffield/lazydocker",
+    "version": "v0.24.4",
+    "assets": {
+      "x86_64": {
+        "name": "lazydocker_0.24.4_Linux_x86_64.tar.gz",
+        "sha256": "c47e6f4b61debde5422183c7eb446a704a92c58b4c35bbd128c722d8bf269a86"
+      },
+      "arm64": {
+        "name": "lazydocker_0.24.4_Linux_arm64.tar.gz",
+        "sha256": "0fcf85b736895f46daa38eec5871ef1ca3d1e38b20201b2811b26258faccf1c7"
+      }
+    }
   },
   "compose": {
-    "x86_64": "40343e21ca777173e69cff5dbafeb37c6f81f3b0d57d9e597f036e95eb63e76a",
-    "aarch64": "733ec76717ceb59052a9609b9dadfb523b2df8eab57a54212872d10a58078ea2"
+    "repo": "docker/compose",
+    "version": "v5.6.0",
+    "assets": {
+      "x86_64": {
+        "name": "docker-compose-linux-x86_64",
+        "sha256": "40343e21ca777173e69cff5dbafeb37c6f81f3b0d57d9e597f036e95eb63e76a"
+      },
+      "arm64": {
+        "name": "docker-compose-linux-aarch64",
+        "sha256": "733ec76717ceb59052a9609b9dadfb523b2df8eab57a54212872d10a58078ea2"
+      }
+    }
   },
-  "font": "04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf",
-  "homebrew": "5f333bbe53bc490e51e7ccb1df8779b3dd6ee73a1a7379efda216edb08ccb148"
+  "font": {
+    "repo": "ryanoasis/nerd-fonts",
+    "version": "v3.5.1",
+    "assets": {
+      "any": {
+        "name": "JetBrainsMono.tar.xz",
+        "sha256": "04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf"
+      }
+    }
+  },
+  "homebrew": {
+    "commit": "35da6871c4be7d7fdab2fd505fb7fa667926a2a5",
+    "sha256": "5f333bbe53bc490e51e7ccb1df8779b3dd6ee73a1a7379efda216edb08ccb148"
+  },
+  "oh-my-zsh": {
+    "commit": "60c9a7a839b790cd905d0fd4419435124fd1bdc0"
+  }
 }

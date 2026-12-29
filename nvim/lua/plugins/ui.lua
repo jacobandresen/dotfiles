@@ -33,18 +33,13 @@ return {
   { "catppuccin/nvim", enabled = false },
   {
     "folke/tokyonight.nvim",
-    lazy = false,
-    priority = 1000,
     opts = {
-      style = "storm",
       styles = { comments = { italic = false } },
       on_highlights = function(highlights)
         highlights.Normal = { fg = "#c0caf5", bg = "#1f2335" }
-        highlights.Comment = { fg = "#565f89" }
         highlights.LineNr = { fg = "#565f89" }
         highlights.CursorLineNr = { fg = "#7aa2f7", bold = true }
-        highlights["@comment"] = { link = "Comment" }
-        highlights.SpellBad = { underline = true, strikethrough = false, cterm = { underline = true, strikethrough = false } }
+        highlights.SpellBad = { underline = true }
       end,
     },
   },
@@ -83,14 +78,12 @@ return {
   {
     "folke/which-key.nvim",
     opts = {
-      preset = "helix",
       delay = 400,
       triggers = { { "<auto>", mode = "nso" }, { "<leader>", mode = "x" } },
       icons = { mappings = false, separator = " " },
       spec = {
         { "<leader>a", group = "ai" },
         { "<leader>D", group = "database" },
-        { "<leader>d", group = "debug" },
         { "<leader>t", group = "tests" },
       },
     },
@@ -104,7 +97,6 @@ return {
       { "<leader>um", "<cmd>RenderMarkdown buf_toggle<cr>", ft = "markdown", desc = "Toggle Markdown Rendering" },
     },
     opts = {
-      enabled = true,
       max_file_size = 1,
       debounce = 150,
       ignore = markdown_ignore,

@@ -13,6 +13,7 @@ from unittest.mock import patch
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 import dotfiles
+import hashes
 import host_tools
 
 
@@ -123,28 +124,26 @@ class InstallerTests(unittest.TestCase):
         run.assert_not_called()
 
     def test_use_model_preloads_without_generation_and_configures_pi(self):
-        args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
              patch.object(dotfiles, "ram_profile", return_value="16gb"), \
              patch.object(host_tools, "gpu_vram_mib", return_value=None), \
              patch.object(dotfiles, "api_ready", return_value=True), \
              patch.object(dotfiles, "has_model", return_value=True), \
              patch.object(dotfiles, "api_json", side_effect=lambda path, *_args, **_kw:
-                          {"template": "... " + "".join(dotfiles.coding_template_markers("16gb", vram_mib=None))} if path == "/api/show"
+                          {"template": dotfiles.MODELS["mellum"]["modelfile"].read_text().split('"""')[1]} if path == "/api/show"
                           else {"done": True, "done_reason": "load"}) as api, \
              patch.object(dotfiles, "run") as command, \
              patch.object(dotfiles.pi_config, "main") as install, contextlib.redirect_stdout(io.StringIO()):
-            dotfiles.use_model(args)
+            dotfiles.use_model(None)
         command.assert_not_called()
         chat = [call for call in api.call_args_list if call.args[0] == "/api/chat"]
         self.assertEqual(chat[0].args[1]["messages"], [],
                          "Warmup must load the model without consuming an inference slot")
         self.assertFalse([call for call in api.call_args_list if call.args[0] == "/api/generate"],
-                         "Neovim completion shares the active model; no second model is warmed")
-        install.assert_called_once_with([])
+                         "Warmup must not generate")
+        install.assert_called_once_with()
 
     def test_use_model_pulls_missing_base_before_building_mellum(self):
-        args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
              patch.object(dotfiles, "ram_profile", return_value="16gb"), \
              patch.object(host_tools, "gpu_vram_mib", return_value=12288), \
@@ -153,19 +152,19 @@ class InstallerTests(unittest.TestCase):
              patch.object(dotfiles, "api_json", return_value={}), \
              patch.object(dotfiles, "run") as command, \
              patch.object(dotfiles.pi_config, "main"), contextlib.redirect_stdout(io.StringIO()):
-            dotfiles.use_model(args)
+            dotfiles.use_model(None)
         self.assertEqual([call.args for call in command.call_args_list], [
-            ("ollama", "pull", dotfiles.coding_base_model("16gb", vram_mib=12288)),
-            ("ollama", "create", "mellum", "-f", str(dotfiles.coding_modelfile("16gb", vram_mib=12288))),
+            ("ollama", "pull", dotfiles.MODELS["mellum"]["base"]),
+            ("ollama", "create", "mellum", "-f", str(dotfiles.MODELS["mellum"]["modelfile"])),
         ])
 
-    def test_use_model_selects_ministral_on_16gb_host_with_6gb_vram(self):
-        self.assertEqual(dotfiles.coding_model("16gb", vram_mib=6144), "ministral")
-        self.assertEqual(dotfiles.coding_model("16gb", vram_mib=12288), "mellum")
-        self.assertEqual(dotfiles.coding_model("16gb", vram_mib=None), "mellum")
+    def test_model_choice_follows_ram_and_vram(self):
+        for profile, vram, model in (("8gb", 12288, "ministral"), ("16gb", 6144, "ministral"),
+                                     ("16gb", 12288, "mellum"), ("16gb", None, "mellum")):
+            with self.subTest(profile=profile, vram=vram), patch.object(host_tools, "gpu_vram_mib", return_value=vram):
+                self.assertEqual(dotfiles.coding_model(profile), model)
 
     def test_use_model_builds_ministral_on_8gb_hosts(self):
-        args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
              patch.object(dotfiles, "ram_profile", return_value="8gb"), \
              patch.object(dotfiles, "api_ready", return_value=True), \
@@ -173,14 +172,13 @@ class InstallerTests(unittest.TestCase):
              patch.object(dotfiles, "api_json", return_value={}), \
              patch.object(dotfiles, "run") as command, \
              patch.object(dotfiles.pi_config, "main"), contextlib.redirect_stdout(io.StringIO()):
-            dotfiles.use_model(args)
+            dotfiles.use_model(None)
         self.assertEqual([call.args for call in command.call_args_list], [
-            ("ollama", "pull", dotfiles.coding_base_model("8gb")),
-            ("ollama", "create", "ministral", "-f", str(dotfiles.coding_modelfile("8gb"))),
+            ("ollama", "pull", dotfiles.MODELS["ministral"]["base"]),
+            ("ollama", "create", "ministral", "-f", str(dotfiles.MODELS["ministral"]["modelfile"])),
         ])
 
     def test_use_model_rebuilds_mellum_with_an_outdated_template(self):
-        args = dotfiles.argparse.Namespace(dry_run=False)
         with patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
              patch.object(dotfiles, "ram_profile", return_value="16gb"), \
              patch.object(host_tools, "gpu_vram_mib", return_value=12288), \
@@ -190,22 +188,28 @@ class InstallerTests(unittest.TestCase):
                           {"template": "<think>\n"} if path == "/api/show" else {"done": True}), \
              patch.object(dotfiles, "run") as command, \
              patch.object(dotfiles.pi_config, "main"), contextlib.redirect_stdout(io.StringIO()):
-            dotfiles.use_model(args)
+            dotfiles.use_model(None)
         self.assertEqual([call.args for call in command.call_args_list],
-                         [("ollama", "create", "mellum", "-f", str(dotfiles.coding_modelfile("16gb", vram_mib=12288)))],
+                         [("ollama", "create", "mellum", "-f", str(dotfiles.MODELS["mellum"]["modelfile"]))],
                          "An old template that ignores think: false must be replaced")
 
-    def test_modelfiles_match_host_profiles(self):
-        mellum = dotfiles.coding_modelfile("32gb", vram_mib=16384).read_text()
-        self.assertIn("FROM " + dotfiles.coding_base_model("32gb", vram_mib=16384), mellum)
-        self.assertIn("PARAMETER use_mmap false", mellum)
-        for marker in dotfiles.coding_template_markers("32gb", vram_mib=16384):
-            self.assertIn(marker, mellum)
-        ministral = dotfiles.coding_modelfile("8gb").read_text()
-        self.assertIn("FROM " + dotfiles.coding_base_model("8gb"), ministral)
-        self.assertIn("PARSER ministral", ministral)
-        for marker in dotfiles.coding_template_markers("8gb"):
-            self.assertIn(marker, ministral)
+    def test_modelfiles_match_their_definitions(self):
+        for name, parameter in (("mellum", "PARAMETER use_mmap false"), ("ministral", "PARSER ministral")):
+            model = dotfiles.MODELS[name]
+            text = model["modelfile"].read_text()
+            for expected in ("FROM " + model["base"], parameter):
+                self.assertIn(expected, text)
+
+    def test_release_assets_match_the_architecture(self):
+        with patch.object(dotfiles, "download_verified") as download:
+            for machine, asset in (("x86_64", "docker-compose-linux-x86_64"), ("aarch64", "docker-compose-linux-aarch64"),
+                                   ("arm64", "docker-compose-linux-aarch64")):
+                with patch.object(dotfiles.platform, "machine", return_value=machine):
+                    self.assertEqual(dotfiles.release_asset("compose", self.root), self.root / asset)
+                self.assertTrue(download.call_args.args[0].endswith("/v5.6.0/" + asset))
+            with patch.object(dotfiles.platform, "machine", return_value="riscv64"), \
+                 self.assertRaisesRegex(RuntimeError, "Unsupported architecture: riscv64"):
+                dotfiles.release_asset("compose", self.root)
 
     def pi_install(self, node="v26.14.0", writable=True):
         """Runs install_pi with stub node and npm; returns the home folder."""
@@ -246,22 +250,30 @@ ln -s "$package/cli.js" "$2/bin/pi"
         with self.assertRaisesRegex(RuntimeError, "needs Node 22.19 or newer .found: v18.19.0"):
             self.pi_install(node="v18.19.0")
 
-    def test_dependency_updater_completes_after_writing_pins(self):
-        script = self.root / "dotfiles.py"
-        script.write_text((REPO / "scripts/dotfiles.py").read_text())
-        hashes = self.root / "hashes.json"
-        hashes.write_text((REPO / "scripts/hashes.json").read_text())
-        output = io.StringIO()
-        with patch.object(dotfiles.hashes, "HASHES_FILE", hashes), \
-             patch.object(dotfiles.hashes.platform, "system", return_value="Linux"), \
-             patch.object(dotfiles.hashes, "latest", side_effect=["v0.41.0", "v5.6.0"]), \
-             patch.object(dotfiles.hashes, "hash_asset", return_value="a" * 64), \
-             patch.object(sys, "argv", ["hashes.py", str(script)]), \
-             contextlib.redirect_stdout(output):
-            dotfiles.hashes.main()
-        self.assertIn("OLLAMA_VERSION = 'v0.41.0'", script.read_text())
-        self.assertEqual(json.loads(hashes.read_text())["ollama"]["x86_64"], "a" * 64)
-        self.assertIn("dependency update complete", output.getvalue())
+    def test_dependency_updater_moves_pins_to_the_latest_release(self):
+        pins = self.root / "hashes.json"
+        pins.write_text((REPO / "scripts/hashes.json").read_text())
+        before = json.loads(pins.read_text())
+
+        def release(repo):
+            name = "ollama" if repo == "ollama/ollama" else "compose"
+            return {"tag_name": "v99.0.0", "assets": [
+                {"name": asset["name"], "digest": "sha256:" + "a" * 64} for asset in before[name]["assets"].values()]}
+
+        with patch.object(hashes, "HASHES_FILE", pins), patch.object(hashes, "latest_release", side_effect=release), \
+             contextlib.redirect_stdout(io.StringIO()):
+            hashes.main()
+        after = json.loads(pins.read_text())
+        for name in ("ollama", "compose"):
+            self.assertEqual(after[name]["version"], "v99.0.0")
+            self.assertEqual({asset["sha256"] for asset in after[name]["assets"].values()}, {"a" * 64})
+        self.assertEqual(after["neovim"], before["neovim"])
+
+        with patch.object(hashes, "HASHES_FILE", pins), \
+             patch.object(hashes, "latest_release", return_value={"tag_name": "v100.0.0", "assets": []}), \
+             self.assertRaisesRegex(RuntimeError, "no SHA-256 digest"):
+            hashes.main()
+        self.assertEqual(json.loads(pins.read_text()), after, "A failed update must leave the pins alone")
 
     def test_matching_ollama_profile_keeps_app_running(self):
         home = self.root / "home"
@@ -275,7 +287,7 @@ ln -s "$package/cli.js" "$2/bin/pi"
         source.write_text("OLLAMA_CONTEXT_LENGTH=8192\n")
         app = self.root / "Ollama.app"
         app.mkdir()
-        with patch.object(dotfiles, "ROOT", self.root), patch.object(dotfiles, "HOME", home), \
+        with patch.object(host_tools, "ROOT", self.root), patch.object(dotfiles, "HOME", home), \
              patch.object(dotfiles, "OLLAMA_APP", app), \
              patch.object(dotfiles.shutil, "which", return_value="/usr/bin/ollama"), \
              patch.object(dotfiles, "run", return_value=subprocess.CompletedProcess([], 0)) as command, \

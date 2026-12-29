@@ -31,41 +31,32 @@ def gpu_vram_mib():
     """Detected discrete GPU VRAM in MiB on Linux, or None (e.g. macOS unified memory)."""
     if platform.system() == "Darwin":
         return None
-    vram_files = sorted(Path("/sys/class/drm").glob("card*/device/mem_info_vram_total"))
     sizes = []
-    for path in vram_files:
+    for path in Path("/sys/class/drm").glob("card*/device/mem_info_vram_total"):
         try:
             sizes.append(int(path.read_text().strip()) // (1024 ** 2))
         except (OSError, ValueError):
             pass
-    if sizes:
-        return max(sizes)
-    if shutil.which("nvidia-smi"):
-        res = run("nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits",
-                  check=False, capture_output=True, text=True)
-        if res.returncode == 0:
-            parsed = [int(line.strip()) for line in res.stdout.splitlines() if line.strip().isdigit()]
-            if parsed:
-                return max(parsed)
-    return None
+    if not sizes and shutil.which("nvidia-smi"):
+        result = run("nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits",
+                     check=False, capture_output=True, text=True)
+        if result.returncode == 0:
+            sizes = [int(line) for line in result.stdout.splitlines() if line.strip().isdigit()]
+    return max(sizes, default=None)
 
 
-MODEL_DEFS = {
+MODELS = {
     "ministral": {
-        "model": "ministral",
         "base": "ministral-3:3b",
-        "modelfile": "ollama/Ministral.Modelfile",
-        "markers": ("<CURSOR>",),
+        "modelfile": ROOT / "ollama/Ministral.Modelfile",
     },
     "mellum": {
-        "model": "mellum",
         "base": "hf.co/JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF:Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf",
-        "modelfile": "ollama/Mellum.Modelfile",
-        "markers": ("(not $.Think)", "(or .Prompt .Suffix)", "<fim_pad>"),
+        "modelfile": ROOT / "ollama/Mellum.Modelfile",
     },
 }
 
-PROFILE_BUDGETS = {
+OLLAMA_PROFILES = {
     "8gb": {"context_length": 8192, "systemd": ("5G", "1G")},
     "16gb": {"context_length": 16384, "systemd": ("9G", "1G")},
     "32gb": {"context_length": 32768, "systemd": ("13G", "3G")},
@@ -73,44 +64,22 @@ PROFILE_BUDGETS = {
 
 # Mellum Q4_K_M + KV cache needs >=10 GiB VRAM to avoid heavy PCIe CPU offload splits.
 MELLUM_MIN_VRAM_MIB = 10240
-_DETECT = object()
 
 
-def coding_model(profile=None, vram_mib=_DETECT):
-    resolved_profile = profile or ram_profile()
-    if resolved_profile == "8gb":
+def coding_model(profile):
+    if profile == "8gb":
         return "ministral"
-    vram = gpu_vram_mib() if vram_mib is _DETECT else vram_mib
-    if vram is not None and vram < MELLUM_MIN_VRAM_MIB:
-        return "ministral"
-    return "mellum"
+    vram = gpu_vram_mib()
+    return "ministral" if vram is not None and vram < MELLUM_MIN_VRAM_MIB else "mellum"
 
 
-def model_spec(profile=None, vram_mib=_DETECT):
-    resolved_profile = profile or ram_profile()
-    name = coding_model(resolved_profile, vram_mib=vram_mib)
-    return {**MODEL_DEFS[name], **PROFILE_BUDGETS[resolved_profile]}
+def ollama_context_length(profile):
+    return OLLAMA_PROFILES[profile]["context_length"]
 
 
-def coding_base_model(profile=None, vram_mib=_DETECT):
-    return MODEL_DEFS[coding_model(profile, vram_mib=vram_mib)]["base"]
-
-
-def coding_modelfile(profile=None, root=None, vram_mib=_DETECT):
-    return (root or ROOT) / MODEL_DEFS[coding_model(profile, vram_mib=vram_mib)]["modelfile"]
-
-
-def coding_template_markers(profile=None, vram_mib=_DETECT):
-    return MODEL_DEFS[coding_model(profile, vram_mib=vram_mib)]["markers"]
-
-
-def ollama_context_length(profile=None):
-    return PROFILE_BUDGETS[profile or ram_profile()]["context_length"]
-
-
-def ollama_env_values(root=None, profile=None):
-    source = (root or ROOT) / "ollama/ollama.env"
-    values = dict(line.split("=", 1) for line in source.read_text().splitlines() if line and not line.startswith("#"))
+def ollama_env_values(profile):
+    lines = (ROOT / "ollama/ollama.env").read_text().splitlines()
+    values = dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
     values.setdefault("OLLAMA_CONTEXT_LENGTH", str(ollama_context_length(profile)))
     return values
 
@@ -141,24 +110,24 @@ DOCKER_PROFILES = {
 }
 
 
-def docker_desktop_settings(profile=None):
-    return {**DOCKER_PROFILES[profile or ram_profile()]["desktop"], **DOCKER_DESKTOP_BASE}
+def docker_desktop_settings(profile):
+    return {**DOCKER_PROFILES[profile]["desktop"], **DOCKER_DESKTOP_BASE}
 
 
-def ollama_systemd_override(profile=None):
-    high, swap = PROFILE_BUDGETS[profile or ram_profile()]["systemd"]
+def ollama_systemd_override(profile):
+    high, swap = OLLAMA_PROFILES[profile]["systemd"]
     return ("[Unit]\nWants=ollama-warm-model.service\n\n"
             "[Service]\nEnvironmentFile=/etc/ollama/dotfiles.env\n"
             f"MemoryHigh={high}\nMemorySwapMax={swap}\n")
 
 
-def docker_systemd_override(profile=None):
-    high, limit = DOCKER_PROFILES[profile or ram_profile()]["systemd"]
+def docker_systemd_override(profile):
+    high, limit = DOCKER_PROFILES[profile]["systemd"]
     return f"[Service]\nMemoryHigh={high}\nMemoryMax={limit}\n"
 
 
-def docker_slice(profile=None):
-    high, limit, swap = DOCKER_PROFILES[profile or ram_profile()]["slice"]
+def docker_slice(profile):
+    high, limit, swap = DOCKER_PROFILES[profile]["slice"]
     return ("[Unit]\nDescription=Docker container memory budget\n\n"
             f"[Slice]\nMemoryHigh={high}\nMemoryMax={limit}\nMemorySwapMax={swap}\n")
 
@@ -181,9 +150,9 @@ def api_json(path, data=None, timeout=3):
         return json.load(response)
 
 
-def api_ready(path="/api/version"):
+def api_ready():
     try:
-        api_json(path)
+        api_json("/api/version")
         return True
     except (OSError, ValueError):
         return False

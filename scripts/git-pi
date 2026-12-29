@@ -21,62 +21,38 @@ primary_root() {
   git worktree list --porcelain | awk '/^worktree / { sub(/^worktree /, ""); print; exit }'
 }
 
-repo_root() {
-  git rev-parse --show-toplevel
-}
-
 slugify() {
   printf '%s' "$1" | tr '[:upper:]' '[:lower:]' \
     | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' \
     | cut -c1-40 | sed -E 's/-+$//'
 }
 
+# The number in names such as 001-fix-login.md and 1-fix-login.
+task_number() {
+  sed -En 's|^0*([0-9]+).*|\1|p'
+}
+
 next_task_id() {
-  local root="$1" max=0 n
-  if [ -d "$root/.tasks" ]; then
-    for f in "$root/.tasks"/*.md; do
-      [ -e "$f" ] || continue
-      n="$(basename "$f" | sed -En 's/^0*([0-9]+).*\.md$/\1/p')"
-      [ -n "$n" ] && [ "$n" -gt "$max" ] && max="$n"
-    done
-  fi
-  while IFS= read -r b; do
-    n="$(printf '%s' "$b" | sed -En 's|^task/0*([0-9]+)(-.*)?$|\1|p')"
-    [ -n "$n" ] && [ "$n" -gt "$max" ] && max="$n"
-  done < <(git -C "$root" for-each-ref --format='%(refname:short)' refs/heads/task)
-  printf '%d' "$((max + 1))"
+  local last
+  last="$({ ls "$1/.tasks"; git -C "$1" for-each-ref --format='%(refname:lstrip=3)' refs/heads/task; } | task_number | sort -n | tail -n 1)"
+  printf '%d' "$((last + 1))"
 }
 
 find_task_file() {
-  local dir="$1" wanted="$2" f n
-  [ -d "$dir" ] || return 1
-  for f in "$dir"/*.md; do
-    [ -e "$f" ] || continue
-    n="$(basename "$f" | sed -En 's/^0*([0-9]+).*\.md$/\1/p')"
-    if [ "$n" = "$wanted" ]; then
+  local f
+  for f in "$1"/*.md; do
+    if [ "$(basename "$f" | task_number)" = "$2" ]; then
       printf '%s' "$f"
-      return 0
+      return
     fi
   done
-  return 1
 }
 
-existing_worktree_for_id() {
-  local root="$1" id="$2" wt="" b=""
-  while IFS= read -r line; do
-    case "$line" in
-      "worktree "*) wt="${line#worktree }" ;;
-      "branch refs/heads/"*)
-        b="${line#branch refs/heads/}"
-        if [ "$wt" != "$root" ] && { [ "$b" = "task/$id" ] || [[ "$b" == "task/$id-"* ]]; }; then
-          printf '%s\t%s\n' "$wt" "$b"
-          return 0
-        fi
-        ;;
-      "") wt=""; b="" ;;
-    esac
-  done < <(git -C "$root" worktree list --porcelain)
-  return 1
+# "<worktree> TAB <branch>" of the task's worktree, or nothing.
+task_worktree() {
+  git -C "$1" worktree list --porcelain | awk -v root="$1" -v branch="^task/$2(-|$)" '
+    /^worktree / { path = substr($0, 10) }
+    /^branch /   { name = substr($0, 19); if (path != root && name ~ branch && !found++) print path "\t" name }'
 }
 
 start_task() {
@@ -91,7 +67,7 @@ start_task() {
   if [[ "$requested" =~ ^[0-9]+$ ]]; then
     id="$((10#$requested))"
     [ "$id" -gt 0 ] || { echo "Invalid task id: $requested" >&2; exit 2; }
-    task_file="$(find_task_file "$tasks_dir" "$id" || true)"
+    task_file="$(find_task_file "$tasks_dir" "$id")"
     [ -n "$task_file" ] || { echo "No .tasks/ file found for task #$id" >&2; exit 1; }
     title="$(sed -En '1s/^# //p' "$task_file")"
     [ -n "$title" ] || title="task-$id"
@@ -104,15 +80,12 @@ start_task() {
     id="$(next_task_id "$primary")"
     body="$*"
     task_file="$tasks_dir/$(printf '%03d-%s.md' "$id" "$slug")"
-    if [ -n "$body" ]; then
-      printf '# %s\n\n%s\n' "$title" "$body" > "$task_file"
-    else
-      printf '# %s\n\n' "$title" > "$task_file"
-    fi
+    printf '# %s\n\n%s' "$title" "${body:+$body$'\n'}" > "$task_file"
   fi
 
   stem="${id}${slug:+-$slug}"
-  if existing="$(existing_worktree_for_id "$primary" "$id")"; then
+  existing="$(task_worktree "$primary" "$id")"
+  if [ -n "$existing" ]; then
     worktree="${existing%%$'\t'*}"
     branch="${existing#*$'\t'}"
   else
@@ -135,35 +108,28 @@ start_task() {
 }
 
 compact_diff() {
-  local base="${1:-HEAD}" root
-  root="$(repo_root)"
-  printf '## %s (%s)\n' "$(basename "$root")" "$(git branch --show-current)"
+  local base="${1:-HEAD}"
+  printf '## %s (%s)\n' "$(basename "$(git rev-parse --show-toplevel)")" "$(git branch --show-current)"
   git status --short
   printf '\n'
   if git diff --quiet "$base" --; then
     echo "No tracked changes against $base."
   else
     git diff --shortstat "$base" --
-    git diff --name-status "$base" -- | while IFS=$'\t' read -r status path; do
-      printf '  %s %s\n' "$status" "$path"
-    done
+    git diff --name-status "$base" -- | sed $'s/^/  /; s/\t/ /'
   fi
 }
 
 list_tasks() {
-  local primary f id title match wt
+  local primary f id title worktree
   primary="$(primary_root)"
   if [ -d "$primary/.tasks" ]; then
     for f in "$primary/.tasks"/*.md; do
       [ -e "$f" ] || continue
-      id="$(basename "$f" | sed -En 's/^0*([0-9]+).*\.md$/\1/p')"
+      id="$(basename "$f" | task_number)"
       title="$(sed -En '1s/^# //p' "$f")"
-      if match="$(existing_worktree_for_id "$primary" "${id:-0}" || true)" && [ -n "$match" ]; then
-        wt=" [${match%%$'\t'*}]"
-      else
-        wt=""
-      fi
-      printf '  #%s  %s%s\n' "${id:-?}" "${title:-$(basename "$f")}" "$wt"
+      worktree="$(task_worktree "$primary" "${id:-0}" | cut -f1)"
+      printf '  #%s  %s%s\n' "${id:-?}" "${title:-$(basename "$f")}" "${worktree:+ [$worktree]}"
     done
     printf '\n'
   fi
@@ -172,7 +138,7 @@ list_tasks() {
 
 case "${1:-}" in
   start) shift; start_task "$@" ;;
-  diff) shift; compact_diff "${1:-HEAD}" ;;
+  diff) shift; compact_diff "$@" ;;
   list) list_tasks ;;
   *) usage ;;
 esac

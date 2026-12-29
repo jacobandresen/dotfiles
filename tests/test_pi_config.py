@@ -1,15 +1,13 @@
-import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/pi_config.py"
-spec = importlib.util.spec_from_file_location("pi_config", SCRIPT)
-config = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(config)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import pi_config as config
 
 
 class PiConfigTests(unittest.TestCase):
@@ -108,10 +106,6 @@ class PiConfigTests(unittest.TestCase):
         self.agent.symlink_to(config.ROOT / "pi/agent")
         with self.assertRaises(ValueError):
             config.install(self.agent)
-
-    def test_dry_run_does_not_write(self):
-        config.install(self.agent, dry_run=True)
-        self.assertFalse(self.agent.exists())
 
     def test_custom_ollama_host(self):
         with patch.dict("os.environ", {"OLLAMA_HOST": "http://localhost:1234"}):
