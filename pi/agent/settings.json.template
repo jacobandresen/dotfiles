@@ -1,7 +1,7 @@
 {
   "defaultProvider": "ollama",
   "defaultModel": "auto",
-  "defaultThinkingLevel": "low",
+  "defaultThinkingLevel": "off",
   "modelThinkingLevels": {
     "ollama/mellum": "off"
   },

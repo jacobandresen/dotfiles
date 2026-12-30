@@ -29,3 +29,4 @@ TEMPLATE """{{- $lastUserIndex := -1 }}
 {{- end }}"""
 PARSER ministral
 PARAMETER temperature 0.15
+PARAMETER repeat_penalty 1
