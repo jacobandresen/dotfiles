@@ -62,7 +62,10 @@ def install(agent_dir):
     if instructions.is_symlink() or not instructions.exists():
         link(instructions, source / "AGENTS.md")
     skills = agent_dir / "skills"
-    if skills.is_symlink() and skills.resolve() == source / "skills":
+    if (source / "skills").is_dir():
+        if skills.is_symlink() or not skills.exists():
+            link(skills, source / "skills")
+    elif skills.is_symlink() and skills.resolve() == source / "skills":
         skills.unlink()
     for name in LEGACY:
         stale = agent_dir / name

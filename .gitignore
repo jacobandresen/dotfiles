@@ -6,6 +6,8 @@ pi/agent/*
 !pi/agent/AGENTS.md
 !pi/agent/models.json
 !pi/agent/settings.json.template
+!pi/agent/skills/
+!pi/agent/skills/**
 
 # Go toolchain telemetry
 /go/

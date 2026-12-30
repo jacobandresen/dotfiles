@@ -38,6 +38,19 @@
           "samplingParams": {
             "temperature": 0.15
           }
+        },
+        {
+          "id": "qwen25-coder",
+          "name": "Qwen 2.5 Coder 7B",
+          "input": [
+            "text"
+          ],
+          "reasoning": false,
+          "contextWindow": 16384,
+          "maxTokens": 3072,
+          "samplingParams": {
+            "temperature": 0.15
+          }
         }
       ]
     }

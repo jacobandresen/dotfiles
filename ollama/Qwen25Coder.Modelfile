@@ -1,0 +1,9 @@
+# Qwen 2.5 Coder 7B (Apache 2.0, Q4_K_M ~4.7 GB) — optional stronger local coding model
+# that fits inside 6 GB VRAM (e.g. GTX 1660 SUPER) for multi-file tool calling.
+# Pull once: ollama pull qwen2.5-coder:7b
+# Build:     ollama create qwen25-coder -f ollama/Qwen25Coder.Modelfile
+FROM qwen2.5-coder:7b
+PARAMETER temperature 0.15
+PARAMETER min_p 0.05
+PARAMETER repeat_penalty 1
+PARAMETER num_predict 2048
